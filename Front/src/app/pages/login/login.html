@@ -1,0 +1,61 @@
+<div class="container-fluid d-flex justify-content-center align-items-center vh-100 login-fundo">
+  <div class="d-flex flex-column flex-md-row justify-content-center align-items-center conteudo">
+    <div class="imagem-wrapper">
+      <img src="img/LogoASoftware.png" alt="Logo ASoftware" class="imagem" />
+    </div>
+    <div class="divisor d-none d-md-block"></div>
+    <div>
+      <div class="card login-card">
+        <div class="card-body">
+          <h3 class="text-center mb-4 titulo">Login</h3>
+          @if (info()) {
+            <p class="text-success text-center">{{ info() }}</p>
+          }
+          @if (error()) {
+            <p class="text-danger text-center">{{ error() }}</p>
+          }
+          <form (ngSubmit)="handleSubmit()">
+            <div class="mb-3">
+              <label class="form-label" for="cpf">CPF</label>
+              <div class="input-group">
+                <span class="input-group-text"><i class="bi bi-person-fill"></i></span>
+                <input
+                  type="text"
+                  class="form-control"
+                  id="cpf"
+                  name="cpf"
+                  placeholder="000.000.000-00"
+                  [(ngModel)]="cpf"
+                  required
+                />
+              </div>
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="password">Password</label>
+              <div class="input-group">
+                <span class="input-group-text"><i class="bi bi-lock-fill"></i></span>
+                <input
+                  type="password"
+                  class="form-control"
+                  id="password"
+                  name="password"
+                  placeholder="Password"
+                  [(ngModel)]="password"
+                  required
+                />
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary w-100 botao-entrar" [disabled]="loading()">
+              {{ loading() ? 'Carregando...' : 'Entrar' }}
+            </button>
+          </form>
+          <div class="text-center mt-3 small">
+            <a routerLink="/recuperar-senha">Esqueci minha senha</a>
+            <span class="text-muted mx-2">|</span>
+            <a routerLink="/cadastro">Criar conta</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

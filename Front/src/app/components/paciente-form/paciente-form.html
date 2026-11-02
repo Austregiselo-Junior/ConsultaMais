@@ -1,0 +1,107 @@
+<form>
+  <div class="mb-3">
+    <label class="form-label" [for]="prefixo + 'nome'">Nome do Paciente</label>
+    <input
+      type="text"
+      class="form-control"
+      [id]="prefixo + 'nome'"
+      name="nome"
+      [(ngModel)]="paciente.nome"
+    />
+  </div>
+  <div class="mb-3">
+    <label class="form-label" [for]="prefixo + 'telefone'">Telefone para Contato</label>
+    <input
+      type="tel"
+      class="form-control"
+      [id]="prefixo + 'telefone'"
+      name="telefone"
+      [(ngModel)]="paciente.telefone"
+    />
+  </div>
+  <div class="mb-3">
+    <label class="form-label" [for]="prefixo + 'cpf'">CPF</label>
+    <input
+      type="text"
+      class="form-control"
+      [id]="prefixo + 'cpf'"
+      name="cpf"
+      [disabled]="edicao"
+      [(ngModel)]="paciente.cpf"
+    />
+  </div>
+  <div class="mb-3">
+    <label class="form-label" [for]="prefixo + 'dataConsulta'">Data e Hora da Consulta</label>
+    <input
+      type="datetime-local"
+      class="form-control"
+      [id]="prefixo + 'dataConsulta'"
+      name="dataConsulta"
+      [(ngModel)]="paciente.dataConsulta"
+    />
+  </div>
+  <div class="mb-3">
+    <label class="form-label" [for]="prefixo + 'duracaoMinutos'">Duração (minutos)</label>
+    <input
+      type="number"
+      class="form-control"
+      [id]="prefixo + 'duracaoMinutos'"
+      name="duracaoMinutos"
+      [(ngModel)]="paciente.duracaoMinutos"
+    />
+  </div>
+  <div class="mb-3">
+    <label class="form-label" [for]="prefixo + 'categoria'">Categoria</label>
+    <select
+      class="form-select"
+      [id]="prefixo + 'categoria'"
+      name="categoria"
+      [(ngModel)]="paciente.categoria"
+    >
+      <option value="SemDesconto">Sem desconto</option>
+      <option value="ComDesconto">Com desconto</option>
+    </select>
+  </div>
+  <div class="mb-3">
+    <label class="form-label" [for]="prefixo + 'valorConsulta'">Valor da Consulta</label>
+    <input
+      type="number"
+      class="form-control"
+      [id]="prefixo + 'valorConsulta'"
+      name="valorConsulta"
+      [(ngModel)]="paciente.valorConsulta"
+    />
+  </div>
+  <div class="mb-3">
+    <label class="form-label" [for]="prefixo + 'valorPago'">Valor Pago</label>
+    <input
+      type="number"
+      class="form-control"
+      [id]="prefixo + 'valorPago'"
+      name="valorPago"
+      [(ngModel)]="paciente.valorPago"
+    />
+  </div>
+  <div class="mb-3">
+    <label class="form-label" [for]="prefixo + 'statusPagamento'">Situação do Pagamento</label>
+    <select
+      class="form-select"
+      [id]="prefixo + 'statusPagamento'"
+      name="statusPagamento"
+      [(ngModel)]="paciente.statusPagamento"
+    >
+      <option value="Pendente">Pendente</option>
+      <option value="Pago">Pago</option>
+    </select>
+  </div>
+  <div class="mb-3">
+    <label class="form-label" [for]="prefixo + 'vencimento'">Vencimento</label>
+    <input
+      type="date"
+      class="form-control"
+      [id]="prefixo + 'vencimento'"
+      name="vencimento"
+      [(ngModel)]="paciente.vencimento"
+    />
+  </div>
+</form>

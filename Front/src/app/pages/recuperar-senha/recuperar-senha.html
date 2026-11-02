@@ -1,0 +1,63 @@
+<div class="container-fluid d-flex justify-content-center align-items-center vh-100 login-fundo">
+  <div class="row w-100">
+    <div class="col-md-6 d-flex justify-content-center align-items-center">
+      <div class="imagem-wrapper">
+        <img src="img/LogoASoftware.png" alt="Logo ASoftware" class="imagem" />
+      </div>
+    </div>
+    <div class="col-md-6 d-flex justify-content-center align-items-center">
+      <div class="card login-card">
+        <div class="card-body">
+          <h3 class="text-center mb-3 titulo">Recuperar senha</h3>
+          <p class="text-muted text-center small mb-4">
+            Informe seu CPF e o e-mail cadastrado. Enviaremos um código de 6 dígitos para você
+            cadastrar uma nova senha.
+          </p>
+          @if (error()) {
+            <p class="text-danger text-center">{{ error() }}</p>
+          }
+          <form (ngSubmit)="handleSubmit()">
+            <div class="mb-3">
+              <label class="form-label" for="cpf">CPF</label>
+              <div class="input-group">
+                <span class="input-group-text"><i class="bi bi-person-fill"></i></span>
+                <input
+                  type="text"
+                  class="form-control"
+                  id="cpf"
+                  name="cpf"
+                  placeholder="000.000.000-00"
+                  [(ngModel)]="cpf"
+                  required
+                />
+              </div>
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="email">E-mail</label>
+              <div class="input-group">
+                <span class="input-group-text"><i class="bi bi-envelope-fill"></i></span>
+                <input
+                  type="email"
+                  class="form-control"
+                  id="email"
+                  name="email"
+                  placeholder="seuemail@exemplo.com"
+                  [(ngModel)]="email"
+                  required
+                />
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary w-100 botao-entrar" [disabled]="loading()">
+              {{ loading() ? 'Enviando...' : 'Enviar código' }}
+            </button>
+          </form>
+          <div class="text-center mt-3 small">
+            <a routerLink="/atualizar-senha">Já tenho um código</a>
+            <span class="text-muted mx-2">|</span>
+            <a routerLink="/login">Voltar ao login</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

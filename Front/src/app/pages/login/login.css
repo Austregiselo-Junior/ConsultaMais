@@ -1,0 +1,54 @@
+.login-fundo {
+  background-color: #f0f4f7;
+}
+
+.conteudo {
+  gap: 4rem;
+}
+
+.imagem-wrapper {
+  width: min(22rem, 35vw);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+@media (max-width: 767.98px) {
+  .conteudo {
+    gap: 2rem;
+  }
+
+  .imagem-wrapper {
+    width: 60vw;
+  }
+}
+
+.divisor {
+  align-self: stretch;
+  width: 1px;
+  background-color: rgba(0, 0, 0, 0.1);
+  margin: 0 9rem;
+}
+
+.imagem {
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+}
+
+.login-card {
+  width: 22rem;
+  border-radius: 15px;
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.2);
+  background-color: #ffffff;
+}
+
+.titulo {
+  color: #004d7a;
+}
+
+.botao-entrar {
+  background: linear-gradient(to right, #004d7a, #00b4db);
+  border: none;
+}

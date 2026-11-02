@@ -1,0 +1,188 @@
+import { CurrencyPipe, DatePipe, NgTemplateOutlet } from '@angular/common';
+import { Component, OnInit, inject, signal } from '@angular/core';
+import { Observable, catchError, forkJoin, map, of, switchMap, throwError } from 'rxjs';
+
+import { Footer } from '../../components/footer/footer';
+import { Modal } from '../../components/modal/modal';
+import { Navbar } from '../../components/navbar/navbar';
+import { PacienteForm } from '../../components/paciente-form/paciente-form';
+import { PacienteComConsulta, PacienteLinha } from '../../models/paciente';
+import { ConsultaService } from '../../services/consulta.service';
+import { PacienteService } from '../../services/paciente.service';
+import { mensagemDeErro } from '../../utils/mensagem-erro';
+
+const pacienteVazio = (): PacienteComConsulta => ({
+  nome: '',
+  telefone: '',
+  cpf: '',
+  dataConsulta: '',
+  duracaoMinutos: 60,
+  categoria: 'SemDesconto',
+  statusPagamento: 'Pendente',
+  valorConsulta: 0,
+  valorPago: 0,
+  vencimento: '',
+});
+
+@Component({
+  selector: 'app-paciente',
+  imports: [DatePipe, CurrencyPipe, NgTemplateOutlet, Navbar, Footer, Modal, PacienteForm],
+  templateUrl: './paciente.html',
+  styleUrl: './paciente.css',
+})
+export class PacientePage implements OnInit {
+  private readonly pacienteService = inject(PacienteService);
+  private readonly consultaService = inject(ConsultaService);
+
+  protected readonly pacientes = signal<PacienteLinha[]>([]);
+  protected readonly showModalNovoPaciente = signal(false);
+  protected readonly pacienteEditando = signal<PacienteComConsulta | null>(null);
+  protected readonly pacienteDetalhes = signal<PacienteComConsulta | null>(null);
+  protected novoPaciente = pacienteVazio();
+  // Mensagem da API exibida no alerta (dentro do modal aberto ou no topo da página)
+  protected readonly erro = signal<string | null>(null);
+
+  ngOnInit(): void {
+    this.fetchPacientes();
+  }
+
+  protected fetchPacientes(): void {
+    this.pacienteService.listar().subscribe({
+      next: (pacientes) => this.pacientes.set(pacientes),
+      error: (err) => {
+        console.error('Erro ao buscar pacientes:', err.message);
+        this.erro.set(mensagemDeErro(err));
+      },
+    });
+  }
+
+  protected abrirNovoPaciente(): void {
+    this.erro.set(null);
+    this.showModalNovoPaciente.set(true);
+  }
+
+  protected fecharNovoPaciente(): void {
+    this.erro.set(null);
+    this.showModalNovoPaciente.set(false);
+  }
+
+  protected fecharEdicao(): void {
+    this.erro.set(null);
+    this.pacienteEditando.set(null);
+  }
+
+  protected limparNovoPaciente(): void {
+    this.novoPaciente = pacienteVazio();
+  }
+
+  protected handleAddPaciente(): void {
+    const dados = this.novoPaciente;
+    this.erro.set(null);
+
+    // A API separa paciente e consulta: cria o paciente e usa o id retornado na consulta.
+    // O usuário dono dos dois registros vem do token da sessão.
+    this.pacienteService
+      .adicionar(dados)
+      .pipe(
+        switchMap((paciente) =>
+          this.consultaService.adicionar({ ...dados, fkIdPaciente: paciente.idPaciente }).pipe(
+            // Consulta recusada (data passada, conflito de horário...): remove o paciente recém-criado
+            // para que a nova tentativa não esbarre em "CPF já cadastrado", e repassa o erro original
+            catchError((err) =>
+              this.pacienteService.remover(paciente.idPaciente!).pipe(
+                catchError(() => of(null)),
+                switchMap(() => throwError(() => err)),
+              ),
+            ),
+          ),
+        ),
+      )
+      .subscribe({
+        next: (resposta) => {
+          console.log('Paciente adicionado:', resposta);
+          this.showModalNovoPaciente.set(false);
+          this.novoPaciente = pacienteVazio();
+          this.fetchPacientes();
+        },
+        error: (err) => {
+          console.error('Erro ao adicionar paciente:', err);
+          this.erro.set(mensagemDeErro(err));
+        },
+      });
+  }
+
+  protected handleDetalhesClick(linha: PacienteLinha): void {
+    this.erro.set(null);
+    this.carregarCompleto(linha).subscribe({
+      next: (paciente) => this.pacienteDetalhes.set(paciente),
+      error: (err) => {
+        console.error('Erro ao carregar detalhes:', err);
+        this.erro.set(mensagemDeErro(err));
+      },
+    });
+  }
+
+  protected handleEditClick(linha: PacienteLinha): void {
+    this.erro.set(null);
+    this.carregarCompleto(linha).subscribe({
+      // datetime-local só aceita yyyy-MM-ddTHH:mm e date só aceita yyyy-MM-dd
+      next: (paciente) =>
+        this.pacienteEditando.set({
+          ...paciente,
+          dataConsulta: paciente.dataConsulta?.slice(0, 16) ?? '',
+          vencimento: paciente.vencimento?.slice(0, 10) ?? '',
+        }),
+      error: (err) => {
+        console.error('Erro ao carregar paciente:', err);
+        this.erro.set(mensagemDeErro(err));
+      },
+    });
+  }
+
+  protected handleEditPaciente(): void {
+    const paciente = this.pacienteEditando();
+    if (!paciente?.idPaciente || !paciente.idConsulta) return;
+    this.erro.set(null);
+
+    forkJoin([
+      this.pacienteService.atualizar(paciente.idPaciente, paciente),
+      this.consultaService.atualizar(paciente.idConsulta, paciente),
+    ]).subscribe({
+      next: (resposta) => {
+        console.log('Paciente atualizado:', resposta);
+        this.pacienteEditando.set(null);
+        this.fetchPacientes();
+      },
+      error: (err) => {
+        console.error('Erro ao atualizar paciente:', err);
+        this.erro.set(mensagemDeErro(err));
+      },
+    });
+  }
+
+  protected handleDeletePaciente(linha: PacienteLinha): void {
+    this.erro.set(null);
+
+    // A trigger da API remove as consultas do paciente
+    this.pacienteService.remover(linha.idPaciente).subscribe({
+      next: () => {
+        console.log('Paciente excluído:', linha.idPaciente);
+        this.fetchPacientes();
+      },
+      error: (err) => {
+        console.error('Erro ao excluir paciente:', err);
+        this.erro.set(mensagemDeErro(err));
+      },
+    });
+  }
+
+  /** Junta a linha da tabela com os dados da consulta correspondente. */
+  private carregarCompleto(linha: PacienteLinha): Observable<PacienteComConsulta> {
+    return this.consultaService.listar().pipe(
+      map((consultas) => {
+        const consulta = consultas.find((c) => c.idConsulta === linha.idConsulta);
+        return { ...pacienteVazio(), ...consulta, ...linha };
+      }),
+    );
+  }
+}

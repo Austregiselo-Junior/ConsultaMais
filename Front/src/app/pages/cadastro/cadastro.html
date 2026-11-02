@@ -1,0 +1,126 @@
+<div class="container-fluid d-flex justify-content-center align-items-center min-vh-100 py-4 login-fundo">
+  <div class="row w-100">
+    <div class="col-md-6 d-flex justify-content-center align-items-center">
+      <div class="imagem-wrapper">
+        <img src="img/LogoASoftware.png" alt="Logo ASoftware" class="imagem" />
+      </div>
+    </div>
+    <div class="col-md-6 d-flex justify-content-center align-items-center">
+      <div class="card login-card">
+        <div class="card-body">
+          <h3 class="text-center mb-4 titulo">Criar conta</h3>
+          @if (error()) {
+            <p class="text-danger text-center">{{ error() }}</p>
+          }
+          <form (ngSubmit)="handleSubmit()">
+            <div class="mb-3">
+              <label class="form-label" for="nome">Nome</label>
+              <div class="input-group">
+                <span class="input-group-text"><i class="bi bi-person-badge-fill"></i></span>
+                <input
+                  type="text"
+                  class="form-control"
+                  id="nome"
+                  name="nome"
+                  maxlength="100"
+                  autocomplete="name"
+                  [(ngModel)]="nome"
+                  required
+                />
+              </div>
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="cpf">CPF</label>
+              <div class="input-group">
+                <span class="input-group-text"><i class="bi bi-person-fill"></i></span>
+                <input
+                  type="text"
+                  class="form-control"
+                  id="cpf"
+                  name="cpf"
+                  placeholder="000.000.000-00"
+                  maxlength="15"
+                  [(ngModel)]="cpf"
+                  required
+                />
+              </div>
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="telefone">Telefone</label>
+              <div class="input-group">
+                <span class="input-group-text"><i class="bi bi-telephone-fill"></i></span>
+                <input
+                  type="tel"
+                  class="form-control"
+                  id="telefone"
+                  name="telefone"
+                  placeholder="(81) 99999-9999"
+                  maxlength="20"
+                  autocomplete="tel"
+                  [(ngModel)]="telefone"
+                  required
+                />
+              </div>
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="email">E-mail</label>
+              <div class="input-group">
+                <span class="input-group-text"><i class="bi bi-envelope-fill"></i></span>
+                <input
+                  type="email"
+                  class="form-control"
+                  id="email"
+                  name="email"
+                  placeholder="seuemail@exemplo.com"
+                  maxlength="100"
+                  autocomplete="email"
+                  [(ngModel)]="email"
+                  required
+                />
+              </div>
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="senha">Senha</label>
+              <div class="input-group">
+                <span class="input-group-text"><i class="bi bi-lock-fill"></i></span>
+                <input
+                  type="password"
+                  class="form-control"
+                  id="senha"
+                  name="senha"
+                  placeholder="Mínimo 6 caracteres"
+                  maxlength="64"
+                  autocomplete="new-password"
+                  [(ngModel)]="senha"
+                  required
+                />
+              </div>
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="confirmacao">Confirme a senha</label>
+              <div class="input-group">
+                <span class="input-group-text"><i class="bi bi-lock-fill"></i></span>
+                <input
+                  type="password"
+                  class="form-control"
+                  id="confirmacao"
+                  name="confirmacao"
+                  maxlength="64"
+                  autocomplete="new-password"
+                  [(ngModel)]="confirmacao"
+                  required
+                />
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary w-100 botao-entrar" [disabled]="loading()">
+              {{ loading() ? 'Cadastrando...' : 'Cadastrar' }}
+            </button>
+          </form>
+          <div class="text-center mt-3 small">
+            Já tem conta? <a routerLink="/login">Entrar</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

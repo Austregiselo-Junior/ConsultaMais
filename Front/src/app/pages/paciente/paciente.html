@@ -1,0 +1,122 @@
+<div class="pagina">
+  <app-navbar />
+  <div class="container">
+    <div class="cabecalho mb-4 mt-5">
+      <h1 class="text-center mb-7">Pacientes</h1>
+      <button type="button" class="btn btn-editar" (click)="abrirNovoPaciente()">
+        Adicionar Novo Paciente
+      </button>
+    </div>
+
+    <!-- Erros de listar/excluir/carregar (com modal aberto, o alerta aparece dentro dele) -->
+    @if (!showModalNovoPaciente() && !pacienteEditando()) {
+    <ng-container [ngTemplateOutlet]="alertaErro" />
+    }
+
+    <!-- lista de pacientes -->
+    <div class="tabela-arredondada mt-4">
+      <table class="table table-striped table-hover mb-0">
+        <thead class="bg-info text-white">
+          <tr>
+            <th>PACIENTE</th>
+            <th>TELEFONE PARA CONTATO</th>
+            <th>DATA DA CONSULTA</th>
+            <th>AÇÕES</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (paciente of pacientes(); track paciente.idConsulta; let par = $even) {
+          <tr [class]="par ? 'bg-light' : 'bg-white'">
+            <td>{{ paciente.nome }}</td>
+            <td>{{ paciente.telefone }}</td>
+            <td>
+              {{ paciente.dataConsulta | date: 'dd/MM/yyyy' }} às
+              {{ paciente.dataConsulta | date: 'HH:mm' }}
+            </td>
+            <td>
+              <button type="button" class="btn btn-editar me-2" (click)="handleDetalhesClick(paciente)">
+                Detalhes
+              </button>
+              <button type="button" class="btn btn-editar me-2" (click)="handleEditClick(paciente)">
+                Editar
+              </button>
+              <button type="button" class="btn btn-editar" (click)="handleDeletePaciente(paciente)">
+                Deletar
+              </button>
+            </td>
+          </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Modal para Novo Paciente -->
+    @if (showModalNovoPaciente()) {
+    <app-modal titulo="Novo Paciente" (fechar)="fecharNovoPaciente()">
+      <ng-container [ngTemplateOutlet]="alertaErro" />
+      <app-paciente-form [paciente]="novoPaciente" />
+      <ng-container rodape>
+        <button type="button" class="btn btn-secondary" (click)="fecharNovoPaciente()">
+          Cancelar
+        </button>
+        <button type="button" class="btn btn-warning" (click)="limparNovoPaciente()">Limpar</button>
+        <button type="button" class="btn btn-success" (click)="handleAddPaciente()">Adicionar</button>
+      </ng-container>
+    </app-modal>
+    }
+
+    <!-- Modal de Edição -->
+    @if (pacienteEditando(); as paciente) {
+    <app-modal titulo="Editar Paciente" (fechar)="fecharEdicao()">
+      <ng-container [ngTemplateOutlet]="alertaErro" />
+      <app-paciente-form [paciente]="paciente" prefixo="edit-" [edicao]="true" />
+      <ng-container rodape>
+        <button type="button" class="btn btn-secondary" (click)="fecharEdicao()">
+          Cancelar
+        </button>
+        <button type="button" class="btn btn-success" (click)="handleEditPaciente()">Salvar</button>
+      </ng-container>
+    </app-modal>
+    }
+
+    <!-- Modal para Detalhes do Paciente -->
+    @if (pacienteDetalhes(); as detalhes) {
+    <app-modal titulo="Detalhes do Paciente" (fechar)="pacienteDetalhes.set(null)">
+      <p><strong>Nome:</strong> {{ detalhes.nome }}</p>
+      <p><strong>Telefone:</strong> {{ detalhes.telefone }}</p>
+      <p><strong>CPF:</strong> {{ detalhes.cpf }}</p>
+      <p>
+        <strong>Data da Consulta:</strong>
+        {{ detalhes.dataConsulta | date: 'dd/MM/yyyy' }} às
+        {{ detalhes.dataConsulta | date: 'HH:mm' }}
+      </p>
+      <p><strong>Duração:</strong> {{ detalhes.duracaoMinutos }} min</p>
+      <p>
+        <strong>Categoria:</strong>
+        {{ detalhes.categoria === 'ComDesconto' ? 'Com desconto' : 'Sem desconto' }}
+      </p>
+      <p><strong>Valor da Consulta:</strong> {{ detalhes.valorConsulta | currency: 'BRL' }}</p>
+      <p><strong>Valor Pago:</strong> {{ detalhes.valorPago | currency: 'BRL' }}</p>
+      <p><strong>Vencimento:</strong> {{ detalhes.vencimento | date: 'dd/MM/yyyy' }}</p>
+      <p><strong>Situação do Pagamento:</strong> {{ detalhes.statusPagamento }}</p>
+      <ng-container rodape>
+        <button type="button" class="btn btn-secondary" (click)="pacienteDetalhes.set(null)">
+          Fechar
+        </button>
+      </ng-container>
+    </app-modal>
+    }
+  </div>
+  <app-footer />
+</div>
+
+<!-- Alerta com a mensagem de erro devolvida pela API -->
+<ng-template #alertaErro>
+  @if (erro()) {
+  <div class="alert alert-danger alert-dismissible d-flex align-items-center" role="alert">
+    <i class="bi bi-exclamation-triangle-fill me-2"></i>
+    <span>{{ erro() }}</span>
+    <button type="button" class="btn-close" aria-label="Fechar" (click)="erro.set(null)"></button>
+  </div>
+  }
+</ng-template>
