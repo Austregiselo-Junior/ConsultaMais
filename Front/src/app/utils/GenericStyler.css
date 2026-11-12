@@ -1,0 +1,119 @@
+.pagina {
+  padding-bottom: 180px;
+}
+
+.header {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 25px;
+  margin-top: 10px;
+}
+
+/* Linha com a busca à esquerda e os botões à direita */
+.cabecalho-pagina {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.busca {
+  max-width: 22rem;
+}
+
+.GenericButton {
+  background: #196a99;
+  border: none;
+  color: #ffffff;
+}
+
+.GenericButton:hover {
+  background-color: #196a99;
+  background-image: linear-gradient(to right, #003b5e, #196a99);
+  color: #ffffff;
+}
+
+
+.teaching-tip {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  right: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: max-content;
+  max-width: 16rem;
+  padding: 0.75rem 1rem;
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+/* Tabela com bordas arredondadas e scroll vertical apenas no corpo (~5 linhas visíveis) */
+.GenericTable {
+  border-collapse: separate;
+  border-spacing: 0;
+  margin-bottom: 0;
+  border: 1px solid #dee2e6;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+/* thead e tbody viram blocos para o tbody poder rolar sozinho */
+.GenericTable thead,
+.GenericTable tbody {
+  display: block;
+}
+
+.GenericTable thead {
+  background-color: #212529; /* preenche o espaço da barra ao lado do cabeçalho */
+}
+
+/* Scroll apenas quando houver mais de 5 linhas (existe uma 6ª linha).
+   scrollbar-gutter reserva o espaço da barra no thead e no tbody, mantendo as colunas alinhadas. */
+.GenericTable:has(tbody tr:nth-child(6)) thead,
+.GenericTable:has(tbody tr:nth-child(6)) tbody {
+  scrollbar-gutter: stable;
+}
+
+.GenericTable:has(tbody tr:nth-child(6)) thead {
+  overflow-y: hidden;
+}
+
+.GenericTable:has(tbody tr:nth-child(6)) tbody {
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+/* Cada linha se comporta como uma tabela de largura total, com colunas fixas */
+.GenericTable tr {
+  display: table;
+  width: 100%;
+  table-layout: fixed;
+}
+
+/* Coluna de ações mais larga para caber os 3 botões */
+.GenericTable th:last-child,
+.GenericTable td:last-child {
+  width: 330px;
+}
+
+/* Títulos e dados centralizados em cada coluna */
+.GenericTable th,
+.GenericTable td {
+  text-align: center;
+}
+
+/* Cabeçalho com o mesmo peso de fonte do footer */
+.GenericTable th {
+  font-weight: normal;
+}
+
+/* Evita linha dupla no rodapé da tabela */
+.GenericTable tbody tr:last-child td {
+  border-bottom: 0;
+}

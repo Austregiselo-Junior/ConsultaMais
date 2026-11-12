@@ -1,5 +1,6 @@
 import { CurrencyPipe, DatePipe, NgTemplateOutlet } from '@angular/common';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { Observable, catchError, forkJoin, map, of, switchMap, throwError } from 'rxjs';
 
 import { Footer } from '../../components/footer/footer';
@@ -9,6 +10,7 @@ import { PacienteForm } from '../../components/paciente-form/paciente-form';
 import { PacienteComConsulta, PacienteLinha } from '../../models/paciente';
 import { ConsultaService } from '../../services/consulta.service';
 import { PacienteService } from '../../services/paciente.service';
+import { formatarCpf } from '../../utils/formatar-cpf';
 import { mensagemDeErro } from '../../utils/mensagem-erro';
 
 const pacienteVazio = (): PacienteComConsulta => ({
@@ -24,17 +26,42 @@ const pacienteVazio = (): PacienteComConsulta => ({
   vencimento: '',
 });
 
+/** Minúsculas e sem acentos, para a busca ignorar "Antônio" x "antonio". */
+const normalizar = (texto: string): string =>
+  texto.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+/** Data ISO da consulta no formato exibido na tabela (dd/MM/yyyy). */
+const formatarData = (data: string): string => {
+  const d = new Date(data);
+  if (isNaN(d.getTime())) return '';
+  const dois = (n: number) => String(n).padStart(2, '0');
+  return `${dois(d.getDate())}/${dois(d.getMonth() + 1)}/${d.getFullYear()}`;
+};
+
 @Component({
   selector: 'app-paciente',
-  imports: [DatePipe, CurrencyPipe, NgTemplateOutlet, Navbar, Footer, Modal, PacienteForm],
+  imports: [DatePipe, CurrencyPipe, NgTemplateOutlet, RouterLink, Navbar, Footer, Modal, PacienteForm],
   templateUrl: './paciente.html',
-  styleUrl: './paciente.css',
+  styleUrl: '../../utils/GenericStyler.css',
 })
 export class PacientePage implements OnInit {
   private readonly pacienteService = inject(PacienteService);
   private readonly consultaService = inject(ConsultaService);
 
+  protected readonly formatarCpf = formatarCpf;
   protected readonly pacientes = signal<PacienteLinha[]>([]);
+  // Texto digitado na ferramenta de busca
+  protected readonly busca = signal('');
+  // Lista exibida na tabela: filtra por nome, telefone, CPF ou data da consulta (dd/MM/yyyy)
+  protected readonly pacientesFiltrados = computed(() => {
+    const termo = normalizar(this.busca().trim());
+    if (!termo) return this.pacientes();
+    return this.pacientes().filter((p) =>
+      [p.nome, p.telefone, p.cpf, formatarData(p.dataConsulta)].some((campo) =>
+        normalizar(campo ?? '').includes(termo),
+      ),
+    );
+  });
   protected readonly showModalNovoPaciente = signal(false);
   protected readonly pacienteEditando = signal<PacienteComConsulta | null>(null);
   protected readonly pacienteDetalhes = signal<PacienteComConsulta | null>(null);

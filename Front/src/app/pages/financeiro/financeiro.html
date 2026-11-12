@@ -1,0 +1,80 @@
+<div class="pagina">
+  <app-navbar />
+  <div class="container">
+    <h1 class="header">Financeiro</h1>
+    <div class="cabecalho-botoes">
+      <button type="button" name="btnCarregarDados" class="btn GenericButton" (click)="carregarDados()">
+        Carregar Dados
+      </button>
+    </div>
+
+    @if (erro()) {
+    <div class="alert alert-danger alert-dismissible d-flex align-items-center" role="alert">
+      <i class="bi bi-exclamation-triangle-fill me-2"></i>
+      <span>{{ erro() }}</span>
+      <button type="button" class="btn-close" aria-label="Fechar" (click)="erro.set(null)"></button>
+    </div>
+    }
+    <h3 class="text-center">Tabela Financeira Mensal</h3>
+
+    <table>
+      <tr>
+        <th>Paciente</th>
+        <th>CPF</th>
+        <th>Valor da Consulta</th>
+      </tr>
+
+      <tbody>
+        @for (linha of linhas(); track linha.idConsulta; let par = $even) {
+        <tr [class]="par ? 'bg-light' : 'bg-white'">
+          <td>{{ linha.nome }}</td>
+          <td>{{ linha.cpf }}</td>
+          <td>{{ linha.valorConsulta | currency: 'BRL' }}</td>
+        </tr>
+        }
+      </tbody>
+      <tfoot>
+        <tr>
+          <td colspan="3" nome="valorconsultatotal" class="fw-bold text-center">
+            Valor total das consultas: {{ total() | currency: 'BRL' }}
+          </td>
+        </tr>
+      </tfoot>
+    </table>
+
+
+    <div class="d-flex align-items-center gap-2 mt-3">
+      <button type="button" nome="btnCalcular" class="btn GenericButton" [disabled]="custoValor() === null"
+        (click)="calcular()">Calcular</button>
+      <div class="position-relative w-100">
+        <div class="input-group">
+          <input type="text" inputmode="decimal" class="form-control" name="custoMensal" aria-label="Valor de entrada"
+            [(ngModel)]="custoMensal" [class.is-invalid]="custoInvalido()" [attr.aria-invalid]="custoInvalido()"
+            (keydown.enter)="validarCusto()" (input)="custoInvalido.set(false)" />
+          <button type="button" class="input-group-text" name="ajuda" aria-label="Ajuda"
+            [attr.aria-expanded]="mostrarAjuda()" (click)="mostrarAjuda.set(!mostrarAjuda())">
+            <i class="bi bi-question-circle"></i>
+          </button>
+        </div>
+
+        @if (custoInvalido()) {
+        <div class="invalid-tooltip d-block" role="alert">Valor inválido. Use o formato 1.500,00</div>
+        }
+
+        @if (mostrarAjuda()) {
+        <div class="teaching-tip" role="status">
+          <span>Insira o custo mensal<br />Ex. 1.500,00</span>
+          <button type="button" class="btn-close" aria-label="Fechar" (click)="mostrarAjuda.set(false)"></button>
+        </div>
+        }
+      </div>
+      <output class="form-control" [class.text-black-50]="receitaMensal() === null" name="receitaMensal">
+        {{ receitaMensal() === null ? 'Receita Mensal' : (receitaMensal() | currency: 'BRL') }}
+      </output>
+    </div>
+
+    <app-grafic />
+  </div>
+
+  <app-footer />
+</div>

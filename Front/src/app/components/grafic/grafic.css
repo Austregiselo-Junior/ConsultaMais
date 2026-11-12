@@ -1,0 +1,9 @@
+:host {
+  display: block;
+}
+
+/* Contêiner com altura definida: o Chart.js ajusta o canvas a ele. */
+.grafico-receita {
+  position: relative;
+  height: 300px;
+}
