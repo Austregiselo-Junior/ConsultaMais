@@ -1,5 +1,5 @@
 using ASoftwareVersaoFisioterapiaAPI.DTOs.Request;
-using ASoftwareVersaoFisioterapiaAPI.Model;
+using ASoftwareVersaoFisioterapiaAPI.DTOs.Response;
 using ASoftwareVersaoFisioterapiaAPI.Repositories.Interfaces;
 using ASoftwareVersaoFisioterapiaAPI.Services.Token;
 using Microsoft.AspNetCore.Authorization;
@@ -13,6 +13,7 @@ namespace ASoftwareVersaoFisioterapiaAPI.Controllers
     public class ConsultaController : ControllerBase
     {
         private readonly IConsultaRepository _consultaRepository;
+        private int IdUsuario => User.IdUsuario();
 
         public ConsultaController(IConsultaRepository consultaRepository)
         {
@@ -20,29 +21,41 @@ namespace ASoftwareVersaoFisioterapiaAPI.Controllers
         }
 
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<Consulta>>> Get()
+        public async Task<ActionResult<IEnumerable<GetAllConsultationTableDetailsDTO>>> GetDataTableDetails()
         {
-            return Ok(await _consultaRepository.GetAllAsync(User.IdUsuario()));
+            return Ok(await _consultaRepository.GetAllConsultationDetail(IdUsuario));
+        }
+
+        [HttpGet("GetTableData")]
+        public async Task<ActionResult<IEnumerable<GetAllConsultationsTableDTO>>> GetDataTable()
+        {
+            return Ok(await _consultaRepository.GetAllConsultationsTable(IdUsuario));
+        }
+
+        [HttpGet("{id:int}/Valor")]
+        public async Task<ActionResult> GetConsultationValue(int id)
+        {
+            return Ok(new { valorConsulta = await _consultaRepository.GetConsultationValue(id, IdUsuario) });
         }
 
         [HttpPost]
-        public async Task<ActionResult> Post(ConsultaCreateRequest request)
+        public async Task<ActionResult> PostDataConsultation(CreateConsultationsDTO request)
         {
-            var id = await _consultaRepository.InsertAsync(request, User.IdUsuario());
+            var id = await _consultaRepository.InsertConsultation(request, IdUsuario);
             return StatusCode(StatusCodes.Status201Created, new { idConsulta = id, message = "Consulta agendada com sucesso." });
         }
 
         [HttpPut("{id:int}")]
-        public async Task<ActionResult> Put(int id, ConsultaUpdateRequest request)
+        public async Task<ActionResult> PutDataConsulation(int id, UpdateConsultationsDTO request)
         {
-            await _consultaRepository.UpdateAsync(id, User.IdUsuario(), request);
+            await _consultaRepository.UpdateAsync(id, IdUsuario, request);
             return Ok(new { message = "Consulta atualizada com sucesso." });
         }
 
         [HttpDelete("{id:int}")]
-        public async Task<ActionResult> Delete(int id)
+        public async Task<ActionResult> DeleteDataConsulation(int id)
         {
-            await _consultaRepository.DeleteAsync(id, User.IdUsuario());
+            await _consultaRepository.DeleteAsync(id, IdUsuario);
             return Ok(new { message = "Consulta excluída com sucesso." });
         }
     }

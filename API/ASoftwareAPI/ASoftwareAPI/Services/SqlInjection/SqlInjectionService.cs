@@ -1,3 +1,4 @@
+using ASoftwareVersaoFisioterapiaAPI.Services.Interfaces;
 using System.Text.RegularExpressions;
 
 namespace ASoftwareVersaoFisioterapiaAPI.Services.SqlInjection

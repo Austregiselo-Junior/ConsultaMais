@@ -17,13 +17,15 @@ const pacienteVazio = (): PacienteComConsulta => ({
   nome: '',
   telefone: '',
   cpf: '',
+  cep: '',
   dataConsulta: '',
-  duracaoMinutos: 60,
-  categoria: 'SemDesconto',
-  statusPagamento: 'Pendente',
+  duracaoMinutos: 50,
+  categoria: false,
+  statusPagamento: 'Regular',
   valorConsulta: 0,
+  valorDesconto: 0,
   valorPago: 0,
-  vencimento: '',
+  diaVencimento: 10,
 });
 
 /** Minúsculas e sem acentos, para a busca ignorar "Antônio" x "antonio". */
@@ -152,12 +154,11 @@ export class PacientePage implements OnInit {
   protected handleEditClick(linha: PacienteLinha): void {
     this.erro.set(null);
     this.carregarCompleto(linha).subscribe({
-      // datetime-local só aceita yyyy-MM-ddTHH:mm e date só aceita yyyy-MM-dd
+      // datetime-local só aceita yyyy-MM-ddTHH:mm
       next: (paciente) =>
         this.pacienteEditando.set({
           ...paciente,
           dataConsulta: paciente.dataConsulta?.slice(0, 16) ?? '',
-          vencimento: paciente.vencimento?.slice(0, 10) ?? '',
         }),
       error: (err) => {
         console.error('Erro ao carregar paciente:', err);
@@ -205,10 +206,11 @@ export class PacientePage implements OnInit {
 
   /** Junta a linha da tabela com os dados da consulta correspondente. */
   private carregarCompleto(linha: PacienteLinha): Observable<PacienteComConsulta> {
-    return this.consultaService.listar().pipe(
-      map((consultas) => {
+    // O CEP vem do cadastro do paciente; os demais dados, da consulta
+    return forkJoin([this.consultaService.listar(), this.pacienteService.obter(linha.idPaciente)]).pipe(
+      map(([consultas, paciente]) => {
         const consulta = consultas.find((c) => c.idConsulta === linha.idConsulta);
-        return { ...pacienteVazio(), ...consulta, ...linha };
+        return { ...pacienteVazio(), ...consulta, ...linha, cep: paciente.cep ?? '' };
       }),
     );
   }

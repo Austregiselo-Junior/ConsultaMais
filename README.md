@@ -26,15 +26,16 @@ O **ASoftware** é um sistema web para fisioterapeutas gerenciarem seus **pacien
 ## Arquitetura
 
 ```text
-┌──────────────────────┐   HTTP + JWT   ┌──────────────────────┐   Stored procedures   ┌──────────────────┐
-│  Front-end Angular   │ ─────────────▶ │  API ASP.NET Core 8  │ ────────────────────▶ │  MySQL (FisioDB) │
-│  localhost:4200      │ ◀───────────── │  localhost:5228      │ ◀──────────────────── │                  │
-└──────────────────────┘      JSON      └──────────────────────┘        Dapper         └──────────────────┘
+┌──────────────────────┐   HTTP + JWT   ┌──────────────────────┐   Stored procedures   ┌──────────────────────┐
+│  Front-end Angular   │ ─────────────▶ │  API ASP.NET Core 8  │ ────────────────────▶ │ MySQL (ConsultaMais) │
+│  localhost:4200      │ ◀───────────── │  localhost:5228      │ ◀──────────────────── │                      │
+└──────────────────────┘      JSON      └──────────────────────┘        Dapper         └──────────────────────┘
 ```
 
 - O **front-end** consome a API e guarda o token JWT da sessão.
 - A **API** não escreve SQL de negócio: ela apenas chama as *stored procedures* do banco por meio do Dapper.
-- O **banco** concentra as regras de negócio (validação de horários, posse dos registros, recuperação de senha, sessões e log de auditoria).
+- O **banco** concentra as regras que dependem dos dados gravados (conflito de horários, posse dos registros, código de recuperação, sessões e log de auditoria).
+- A **API** valida a entrada (DTOs: senha, data da consulta, valores e desconto) e gera/confere o hash das senhas.
 
 ## Tecnologias
 
@@ -61,7 +62,7 @@ O **ASoftware** é um sistema web para fisioterapeutas gerenciarem seus **pacien
 │           ├── Services/            Token JWT, e-mail, validação de CPF, filtro anti-SQL Injection
 │           └── Program.cs
 ├── DB/
-│   └── ScriptASoftware.sql      Criação do banco FisioDB, tabelas, procedures e triggers
+│   └── ScriptConsultaMais.sql   Criação do banco ConsultaMais, tabelas, procedures e triggers
 └── Front/                       Front-end em Angular
     └── src/app/
         ├── components/          navbar, footer, modal, formulário de paciente
@@ -94,18 +95,18 @@ O **ASoftware** é um sistema web para fisioterapeutas gerenciarem seus **pacien
 - Agendamento, reagendamento, listagem e exclusão.
 - Bloqueio de agendamento em data passada.
 - Detecção de conflito de horário com base na duração da consulta.
-- Controle financeiro: categoria (`ComDesconto` / `SemDesconto`), status (`Pago` / `Pendente`), valor da consulta, valor pago e vencimento.
+- Controle financeiro: categoria (com/sem desconto), situação do paciente (`Regular` / `Inadimplente`), valor da consulta, valor do desconto, valor pago e dia do vencimento (1 a 30).
 - Lista de próximas consultas e contagem de consultas por paciente.
 
 ## Banco de dados
 
-O script [DB/ScriptASoftware.sql](DB/ScriptASoftware.sql) cria o banco **`FisioDB`** do zero (as tabelas existentes são apagadas e recriadas).
+O script [DB/ScriptConsultaMais.sql](DB/ScriptConsultaMais.sql) cria o banco **`ConsultaMais`** do zero (as tabelas existentes são apagadas e recriadas).
 
 ### Tabelas
 
 | Tabela | Descrição |
 | --- | --- |
-| `usuario` | Profissionais do sistema. Senha armazenada como hash SHA-256; guarda também o código de recuperação de senha, sua validade e as tentativas. |
+| `usuario` | Profissionais do sistema. Senha armazenada como hash PBKDF2 com salt, gerado pela API; guarda também o código de recuperação de senha, sua validade e as tentativas. |
 | `paciente` | Pacientes, vinculados a um usuário (`fk_idUsuario`). CPF único. |
 | `consulta` | Consultas com data, duração, dados de pagamento e vínculo com usuário e paciente. |
 | `sessao` | Uma linha por token JWT emitido (`jti`), com expiração e indicador de revogação. |
@@ -115,12 +116,12 @@ O script [DB/ScriptASoftware.sql](DB/ScriptASoftware.sql) cria o banco **`FisioD
 
 | Grupo | Procedures |
 | --- | --- |
-| Usuário | `InsertUsuario`, `AtualizarUsuario`, `GetAllUsuario`, `GetByIdUsuario`, `DeleteUsuario`, `GetQtdPacientesPorUsuario` |
-| Paciente | `InsertPaciente`, `AtualizarPaciente`, `GetAllPacientes`, `GetByIdPaciente`, `DeletePaciente`, `GetConsultasPorPacientes`, `GetTableSimples` |
-| Consulta | `InsertConsulta`, `AtualizarConsultaPorID`, `GetAllConsultas`, `DeleteConsulta`, `GetProximasConsultas` |
-| Autenticação | `Login`, `ValidarSessao`, `RegistrarLogout`, `RecuperarSenha`, `AtualizarSenha` |
+| Usuário | `InsertUser`, `UpdateUser`, `GetUserById`, `DeleteUser`, `GetPatientCountByUser` |
+| Paciente | `InsertPatient`, `UpdatePatient`, `GetAllPatientByUser`, `GetPatientById`, `DeletePatient`, `GetConsultationsByPatient`, `GetAllConsultationsTable` |
+| Consulta | `InsertConsultation`, `UpdateConsultationById`, `GetAllConsultationDetail`, `DeleteConsultation` |
+| Autenticação | `GetLoginByCpf`, `RegisterLoginFailure`, `Login`, `ValidateSession`, `Logout`, `RecoverPassword`, `CheckRecoveryCode`, `UpdatePassword` |
 
-As validações de negócio disparam `SIGNAL SQLSTATE '45000'` com uma mensagem, que a API converte em resposta HTTP.
+As validações de negócio disparam `SIGNAL SQLSTATE '45000'` com uma mensagem e um `MYSQL_ERRNO`, que a API converte em resposta HTTP: `50400` → 400, `50404` → 404, `50409` → 409 (conflito de horário).
 
 ### Triggers
 
@@ -143,12 +144,10 @@ API REST em .NET 8. Em ambiente de desenvolvimento, a documentação Swagger fic
 | POST | `/Auth/recuperar-senha` | — | Envia o código de recuperação por e-mail |
 | PUT | `/Auth/atualizar-senha` | — | Define nova senha usando o código recebido |
 | POST | `/Usuario` | — | Cadastra um usuário |
-| GET | `/Usuario` | ✔ | Lista usuários |
 | GET | `/Usuario/{id}` | ✔ | Obtém um usuário |
 | PUT | `/Usuario/{id}` | ✔ | Atualiza telefone e e-mail |
 | DELETE | `/Usuario/{id}` | ✔ | Exclui o usuário e seus dados |
 | GET | `/Usuario/{id}/QtdPacientes` | ✔ | Quantidade de pacientes do usuário |
-| GET | `/Usuario/{id}/ProximasConsultas` | ✔ | Próximas consultas do usuário |
 | GET | `/Paciente` | ✔ | Lista os pacientes do usuário logado |
 | GET | `/Paciente/TabelaSimples` | ✔ | Pacientes com suas consultas (tabela da tela principal) |
 | GET | `/Paciente/{id}` | ✔ | Obtém um paciente |
@@ -165,7 +164,7 @@ API REST em .NET 8. Em ambiente de desenvolvimento, a documentação Swagger fic
 
 | Seção | Chaves | Uso |
 | --- | --- | --- |
-| `ConnectionStrings` | `DefaultConnection` | Conexão com o MySQL (`FisioDB`) |
+| `ConnectionStrings` | `DefaultConnection` | Conexão com o MySQL (`ConsultaMais`) |
 | `Jwt` | `Issuer`, `Audience`, `Key`, `ExpiraEmMinutos` | Emissão e validação do token |
 | `Smtp` | `Host`, `Port`, `EnableSsl`, `User`, `Password`, `From`, `FromName` | Envio do e-mail de recuperação de senha |
 | `RecuperacaoSenha` | `CodigoExpiraEmMinutos` | Validade do código de recuperação |
@@ -199,10 +198,10 @@ O `authGuard` bloqueia as rotas protegidas sem sessão, e o `authInterceptor` ad
 Execute o script no MySQL (pelo Workbench ou pela linha de comando):
 
 ```bash
-mysql -u root -p < DB/ScriptASoftware.sql
+mysql -u root -p < DB/ScriptConsultaMais.sql
 ```
 
-Depois, crie um usuário para a API com acesso ao `FisioDB`, ou ajuste a connection string para um usuário existente.
+Depois, crie um usuário para a API com acesso ao `ConsultaMais`, ou ajuste a connection string para um usuário existente.
 
 ### 2. API
 
@@ -232,10 +231,11 @@ Outros comandos do front-end: `npm run build` (gera a versão de produção em `
 
 ## Segurança
 
-- **Senhas** e **códigos de recuperação** são guardados apenas como hash SHA-256.
+- **Senhas** são guardadas como hash PBKDF2 com salt (`PasswordHasher` do ASP.NET Core Identity), gerado na API; o banco nunca recebe a senha em texto puro.
+- **Códigos de recuperação** são guardados como hash SHA-256, com validade e limite de 5 tentativas.
 - **Sessões JWT** são registradas na tabela `sessao`; a cada requisição a API confere se o token não foi revogado (logout ou troca de senha) nem expirou.
 - **Isolamento de dados:** todas as procedures de paciente e consulta filtram pelo usuário logado; registros de outro usuário são tratados como inexistentes.
-- **SQL Injection:** além do uso de procedures parametrizadas, um filtro global valida o corpo das requisições `POST` e `PUT`.
+- **SQL Injection:** além do uso de procedures parametrizadas, um filtro global valida, nas requisições `POST` e `PUT`, os campos de CPF, e-mail, senha e confirmação de senha (marcados com `[ValidarSqlInjection]`).
 - **Auditoria:** logins, falhas de login, recuperações de senha e exclusões ficam registrados na tabela `logger`.
 
 > ⚠️ Não publique credenciais reais no repositório. Mantenha a senha do banco, a chave JWT e a senha do SMTP fora do `appsettings.json` versionado, usando por exemplo `dotnet user-secrets`:
@@ -243,7 +243,7 @@ Outros comandos do front-end: `npm run build` (gera a versão de produção em `
 > ```bash
 > cd API/ASoftwareAPI/ASoftwareAPI
 > dotnet user-secrets init
-> dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=127.0.0.1;Database=FisioDB;User Id=<usuario>;Password=<senha>;"
+> dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=127.0.0.1;Database=ConsultaMais;User Id=<usuario>;Password=<senha>;"
 > dotnet user-secrets set "Jwt:Key" "<chave-com-pelo-menos-32-caracteres>"
 > dotnet user-secrets set "Smtp:Password" "<senha-de-app-do-smtp>"
 > ```

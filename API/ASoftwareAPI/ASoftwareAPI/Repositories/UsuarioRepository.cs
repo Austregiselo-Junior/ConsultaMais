@@ -1,7 +1,5 @@
 using ASoftwareVersaoFisioterapiaAPI.Data;
-using ASoftwareVersaoFisioterapiaAPI.Model;
 using ASoftwareVersaoFisioterapiaAPI.DTOs.Request;
-using ASoftwareVersaoFisioterapiaAPI.DTOs.Response;
 using ASoftwareVersaoFisioterapiaAPI.Repositories.Interfaces;
 using Dapper;
 using System.Data;
@@ -17,25 +15,19 @@ namespace ASoftwareVersaoFisioterapiaAPI.Repositories
             _connectionFactory = connectionFactory;
         }
 
-        public async Task<IEnumerable<Usuario>> GetAllAsync()
+        public async Task<GetUserByIdDTO?> GetUserById(int id)
         {
             using var connection = _connectionFactory.CreateConnection();
-            return await connection.QueryAsync<Usuario>("GetAllUsuario", commandType: CommandType.StoredProcedure);
-        }
-
-        public async Task<Usuario?> GetByIdAsync(int id)
-        {
-            using var connection = _connectionFactory.CreateConnection();
-            return await connection.QueryFirstOrDefaultAsync<Usuario>("GetByIdUsuario",
+            return await connection.QueryFirstOrDefaultAsync<GetUserByIdDTO>("GetUserById",
                 new { p_idUsuario = id }, commandType: CommandType.StoredProcedure);
         }
 
-        public async Task<int> InsertAsync(UsuarioCreateRequest usuario)
+        public async Task<int> InsertUserAsync(InsertUserDTO usuario, string senhaHash)
         {
             var parameters = new DynamicParameters(new
             {
                 p_cpf = usuario.Cpf,
-                p_senha = usuario.Senha,
+                p_senha = senhaHash,
                 p_nome = usuario.Nome,
                 p_telefone = usuario.Telefone,
                 p_email = usuario.Email
@@ -43,15 +35,15 @@ namespace ASoftwareVersaoFisioterapiaAPI.Repositories
             parameters.Add("p_idUsuario", dbType: DbType.Int32, direction: ParameterDirection.Output);
 
             using var connection = _connectionFactory.CreateConnection();
-            await connection.ExecuteAsync("InsertUsuario", parameters, commandType: CommandType.StoredProcedure);
+            await connection.ExecuteAsync("InsertUser", parameters, commandType: CommandType.StoredProcedure);
 
             return parameters.Get<int>("p_idUsuario");
         }
 
-        public async Task UpdateAsync(int id, UsuarioUpdateRequest usuario)
+        public async Task UpdateUserAsync(int id, UpdateUserDTO usuario)
         {
             using var connection = _connectionFactory.CreateConnection();
-            await connection.ExecuteAsync("AtualizarUsuario", new
+            await connection.ExecuteAsync("UpdateUser", new
             {
                 p_idUsuario = id,
                 p_telefone = usuario.Telefone,
@@ -59,23 +51,16 @@ namespace ASoftwareVersaoFisioterapiaAPI.Repositories
             }, commandType: CommandType.StoredProcedure);
         }
 
-        public async Task DeleteAsync(int id)
+        public async Task DeleteUserAsync(int id)
         {
             using var connection = _connectionFactory.CreateConnection();
-            await connection.ExecuteAsync("DeleteUsuario", new { p_idUsuario = id }, commandType: CommandType.StoredProcedure);
+            await connection.ExecuteAsync("DeleteUser", new { p_idUsuario = id }, commandType: CommandType.StoredProcedure);
         }
 
-        public async Task<int> GetQtdPacientesAsync(int id)
+        public async Task<int> GetPatientCountByUser(int id)
         {
             using var connection = _connectionFactory.CreateConnection();
-            return await connection.ExecuteScalarAsync<int>("GetQtdPacientesPorUsuario",
-                new { p_idUsuario = id }, commandType: CommandType.StoredProcedure);
-        }
-
-        public async Task<IEnumerable<ProximaConsultaItem>> GetProximasConsultasAsync(int id)
-        {
-            using var connection = _connectionFactory.CreateConnection();
-            return await connection.QueryAsync<ProximaConsultaItem>("GetProximasConsultas",
+            return await connection.ExecuteScalarAsync<int>("GetPatientCountByUser",
                 new { p_idUsuario = id }, commandType: CommandType.StoredProcedure);
         }
     }

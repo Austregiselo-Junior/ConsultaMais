@@ -1,8 +1,7 @@
 using ASoftwareVersaoFisioterapiaAPI.DTOs.Request;
 using ASoftwareVersaoFisioterapiaAPI.DTOs.Response;
 using ASoftwareVersaoFisioterapiaAPI.Repositories.Interfaces;
-using ASoftwareVersaoFisioterapiaAPI.Services.Cpf;
-using ASoftwareVersaoFisioterapiaAPI.Services.Email;
+using ASoftwareVersaoFisioterapiaAPI.Services.Interfaces;
 using ASoftwareVersaoFisioterapiaAPI.Services.Token;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -16,39 +15,40 @@ namespace ASoftwareVersaoFisioterapiaAPI.Controllers
     {
         private readonly IAuthRepository _authRepository;
         private readonly IEmailService _emailService;
-        private readonly ICpfService _cpfService;
         private readonly ITokenService _tokenService;
+        private readonly ISenhaService _senhaService;
         private readonly IConfiguration _configuration;
         private readonly ILogger<AuthController> _logger;
 
-        public AuthController(IAuthRepository authRepository, IEmailService emailService, ICpfService cpfService,
-            ITokenService tokenService, IConfiguration configuration, ILogger<AuthController> logger)
+        public AuthController(IAuthRepository authRepository, IEmailService emailService,
+            ITokenService tokenService, ISenhaService senhaService, IConfiguration configuration, ILogger<AuthController> logger)
         {
             _authRepository = authRepository;
             _emailService = emailService;
-            _cpfService = cpfService;
             _tokenService = tokenService;
+            _senhaService = senhaService;
             _configuration = configuration;
             _logger = logger;
         }
 
         [HttpPost("login")]
         [AllowAnonymous]
-        public async Task<ActionResult<LoginResponse>> Login(LoginRequest request)
+        public async Task<ActionResult<LoginResponseDTO>> PostLogin(LoginRequestDTO request)
         {
-            var cpf = _cpfService.Validate(request.Cpf);
-            if (!cpf.Valido)
-                return BadRequest(new { message = cpf.Mensagem });
-
-            request.Cpf = cpf.Cpf;
-
             var jti = Guid.NewGuid().ToString();
             var minutos = _tokenService.ExpiresInMinutes;
             var expiraEm = DateTime.UtcNow.AddMinutes(minutos);
 
-            var usuario = await _authRepository.LoginAsync(request, jti, minutos);
+            var usuario = await _authRepository.GetCredencialAsync(request.Cpf);
+            if (usuario is null || !_senhaService.Confere(usuario.Senha, request.Senha))
+            {
+                await _authRepository.RegistrarFalhaLoginAsync(request.Cpf);
+                return Unauthorized(new { message = "CPF ou senha inválidos" });
+            }
 
-            return Ok(new LoginResponse
+            await _authRepository.AbrirSessaoAsync(usuario.IdUsuario, jti, minutos);
+
+            return Ok(new LoginResponseDTO
             {
                 IdUsuario = usuario.IdUsuario,
                 Nome = usuario.Nome,
@@ -60,22 +60,16 @@ namespace ASoftwareVersaoFisioterapiaAPI.Controllers
 
         [HttpPost("logout")]
         [Authorize]
-        public async Task<ActionResult> Logout()
+        public async Task<ActionResult> PostLogout()
         {
             await _authRepository.LogoutAsync(User.Jti());
-            return Ok(new { message = "Logout registrado." });
+            return Ok(new { message = "Logout requested." });
         }
 
         [HttpPost("recuperar-senha")]
         [AllowAnonymous]
-        public async Task<ActionResult> RecuperarSenha(RecuperarSenhaRequest request)
+        public async Task<ActionResult> PostRecoverPassword(RecuperarSenhaRequestDTO request)
         {
-            var cpf = _cpfService.Validate(request.Cpf);
-            if (!cpf.Valido)
-                return BadRequest(new { message = cpf.Mensagem });
-
-            request.Cpf = cpf.Cpf;
-
             var codigo = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
             var minutos = _configuration.GetValue("RecuperacaoSenha:CodigoExpiraEmMinutos", 15);
 
@@ -89,6 +83,7 @@ namespace ASoftwareVersaoFisioterapiaAPI.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Falha ao enviar e-mail de recuperação de senha");
+
                 return StatusCode(StatusCodes.Status500InternalServerError,
                     new { message = "Não foi possível enviar o e-mail. Tente novamente." });
             }
@@ -98,17 +93,13 @@ namespace ASoftwareVersaoFisioterapiaAPI.Controllers
 
         [HttpPut("atualizar-senha")]
         [AllowAnonymous]
-        public async Task<ActionResult> AtualizarSenha(AtualizarSenhaRequest request)
+        public async Task<ActionResult> PutUpdatePassword(AtualizarSenhaRequestDTO request)
         {
-            var cpf = _cpfService.Validate(request.Cpf);
-            if (!cpf.Valido)
-                return BadRequest(new { message = cpf.Mensagem });
+            var senhaAtual = await _authRepository.ConferirCodigoAsync(request.Cpf, request.Codigo);
+            if (_senhaService.Confere(senhaAtual, request.NovaSenha))
+                return BadRequest(new { message = "A nova senha deve ser diferente da senha atual" });
 
-            request.Cpf = cpf.Cpf;
-
-            // Código, confirmação, tamanho mínimo e senha repetida são validados na procedure.
-            // A trigger de troca de senha revoga todas as sessões abertas do usuário.
-            await _authRepository.AtualizarSenhaAsync(request);
+            await _authRepository.AtualizarSenhaAsync(request.Cpf, request.Codigo, _senhaService.GerarHash(request.NovaSenha));
             return Ok(new { message = "Senha atualizada com sucesso." });
         }
 

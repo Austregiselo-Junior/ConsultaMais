@@ -1,4 +1,4 @@
-namespace ASoftwareVersaoFisioterapiaAPI.Services.SqlInjection
+namespace ASoftwareVersaoFisioterapiaAPI.Services.Interfaces
 {
     public interface ISqlInjectionService
     {

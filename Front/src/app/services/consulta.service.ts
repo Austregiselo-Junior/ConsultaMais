@@ -27,10 +27,10 @@ export class ConsultaService {
       dataConsulta: c.dataConsulta,
       duracaoMinutos: c.duracaoMinutos,
       categoria: c.categoria,
-      statusPagamento: c.statusPagamento,
       valorConsulta: c.valorConsulta,
+      valorDesconto: c.categoria ? c.valorDesconto : 0,
       valorPago: c.valorPago,
-      vencimento: c.vencimento,
+      diaVencimento: c.diaVencimento,
       fkIdPaciente: c.fkIdPaciente,
     };
   }

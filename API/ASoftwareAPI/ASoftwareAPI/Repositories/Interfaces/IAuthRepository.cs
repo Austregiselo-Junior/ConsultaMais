@@ -1,14 +1,17 @@
+using ASoftwareVersaoFisioterapiaAPI.DTOs.Authorization;
 using ASoftwareVersaoFisioterapiaAPI.DTOs.Request;
-using ASoftwareVersaoFisioterapiaAPI.DTOs.Response;
 
 namespace ASoftwareVersaoFisioterapiaAPI.Repositories.Interfaces
 {
     public interface IAuthRepository
     {
-        Task<UsuarioLogado> LoginAsync(LoginRequest login, string jti, int minutos);
+        Task<CredencialLoginDTO?> GetCredencialAsync(string cpf);
+        Task RegistrarFalhaLoginAsync(string cpf);
+        Task AbrirSessaoAsync(int idUsuario, string jti, int minutos);
         Task<bool> SessaoAtivaAsync(string jti);
         Task LogoutAsync(string jti);
-        Task<string> RecuperarSenhaAsync(RecuperarSenhaRequest request, string codigo, int minutos);
-        Task AtualizarSenhaAsync(AtualizarSenhaRequest request);
+        Task<string> RecuperarSenhaAsync(RecuperarSenhaRequestDTO request, string codigo, int minutos);
+        Task<string> ConferirCodigoAsync(string cpf, string codigo);
+        Task AtualizarSenhaAsync(string cpf, string codigo, string novaSenhaHash);
     }
 }

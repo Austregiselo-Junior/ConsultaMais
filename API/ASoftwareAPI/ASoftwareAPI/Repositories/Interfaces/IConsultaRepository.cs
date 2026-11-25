@@ -1,14 +1,15 @@
-using ASoftwareVersaoFisioterapiaAPI.Model;
 using ASoftwareVersaoFisioterapiaAPI.DTOs.Request;
+using ASoftwareVersaoFisioterapiaAPI.DTOs.Response;
 
 namespace ASoftwareVersaoFisioterapiaAPI.Repositories.Interfaces
 {
-    // Todas as operações recebem o id do usuário logado (vindo do token)
     public interface IConsultaRepository
     {
-        Task<IEnumerable<Consulta>> GetAllAsync(int idUsuario);
-        Task<int> InsertAsync(ConsultaCreateRequest consulta, int idUsuario);
-        Task UpdateAsync(int id, int idUsuario, ConsultaUpdateRequest consulta);
+        Task<IEnumerable<GetAllConsultationTableDetailsDTO>> GetAllConsultationDetail(int idUsuario);
+        Task<IEnumerable<GetAllConsultationsTableDTO>> GetAllConsultationsTable(int idUsuario);
+        Task<int> InsertConsultation(CreateConsultationsDTO consulta, int idUsuario);
+        Task UpdateAsync(int id, int idUsuario, UpdateConsultationsDTO consulta);
         Task DeleteAsync(int id, int idUsuario);
+        Task<decimal> GetConsultationValue(int id, int idUsuario);
     }
 }

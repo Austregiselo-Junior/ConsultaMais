@@ -1,8 +1,13 @@
+/** Situação financeira do paciente (valores aceitos pelo banco). */
+export type StatusPagamento = 'Regular' | 'Inadimplente';
+
 export interface Paciente {
   idPaciente?: number;
   nome: string;
   telefone: string;
   cpf: string;
+  cep?: string | null;
+  statusPagamento: StatusPagamento;
   fkIdUsuario?: number;
 }
 
@@ -10,11 +15,13 @@ export interface Consulta {
   idConsulta?: number;
   dataConsulta: string;
   duracaoMinutos: number;
-  categoria: 'ComDesconto' | 'SemDesconto';
-  statusPagamento: 'Pago' | 'Pendente';
+  /** true = com desconto. */
+  categoria: boolean;
   valorConsulta: number;
+  valorDesconto: number;
   valorPago: number;
-  vencimento: string;
+  /** Dia do mês do vencimento (1 a 30). */
+  diaVencimento: number;
   fkIdUsuario?: number;
   fkIdPaciente?: number;
 }
@@ -27,6 +34,7 @@ export interface PacienteLinha {
   telefone: string;
   cpf: string;
   dataConsulta: string;
+  statusPagamento: StatusPagamento;
 }
 
 /** Objeto único usado pelo formulário de cadastro/edição. */

@@ -1,4 +1,5 @@
-using ASoftwareVersaoFisioterapiaAPI.DTOs.Response;
+using ASoftwareVersaoFisioterapiaAPI.DTOs.Authorization;
+using ASoftwareVersaoFisioterapiaAPI.Services.Interfaces;
 using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
@@ -17,7 +18,7 @@ namespace ASoftwareVersaoFisioterapiaAPI.Services.Token
 
         public int ExpiresInMinutes => _settings.ExpiraEmMinutos;
 
-        public string GenerateToken(UsuarioLogado usuario, string jti, DateTime expiraEm)
+        public string GenerateToken(UsuarioLogadoDTO usuario, string jti, DateTime expiraEm)
         {
             var claims = new[]
             {

@@ -1,4 +1,4 @@
-namespace ASoftwareVersaoFisioterapiaAPI.Services.Email
+namespace ASoftwareVersaoFisioterapiaAPI.Services.Interfaces
 {
     public interface IEmailService
     {

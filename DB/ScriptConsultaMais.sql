@@ -1,9 +1,13 @@
- -- Projeto: Sistema ASoftware
+ -- Projeto: Consulta Mais
  -- Discentes: Austregíselo Junior
  
   -- Criando banco de dados e tabelas
-CREATE DATABASE IF NOT EXISTS FisioDB;
-USE FisioDB;
+CREATE DATABASE IF NOT EXISTS ConsultaMais;
+USE ConsultaMais;
+--  drop database ConsultaMais;
+
+-- Codigos de erro dos SIGNALs (MYSQL_ERRNO), convertidos em status HTTP pela API (MySqlExceptionHandler):
+--   50400 = requisicao invalida (400), 50404 = registro nao encontrado (404), 50409 = conflito de horario (409)
 
 drop table if exists `sessao`;
 drop table if exists `consulta`;
@@ -11,54 +15,54 @@ drop table if exists `paciente`;
 drop table if exists `usuario`;
 drop table if exists `logger`;
 
-   create table `usuario` (
+    create table `usuario` (
   `idUsuario` int primary key auto_increment,
-  `cpf` varchar(15) not null unique,
-  `senha` varchar(64) not null,
+  `cpf` varchar(11) not null unique,
+  `senha` varchar(255) not null,
   `nome`varchar(100) not null,
   `telefone` varchar(20) not null,
   `email` varchar(100) not null unique,
   `dataCadastro` DATETIME DEFAULT (CURRENT_TIMESTAMP),
-  -- Recuperacao de senha: hash do codigo enviado por e-mail, validade e tentativas erradas
   `codigoRecuperacao` varchar(64) null,
   `codigoExpiraEm` DATETIME null,
   `codigoTentativas` int not null default 0);
 
-    CREATE TABLE `paciente` (
+	CREATE TABLE `paciente` (
   `idPaciente` int primary key auto_increment,
   `nome`varchar(100) not null,
   `telefone` varchar(20) not null,
-  `cpf` varchar(15) not null unique,
+  `cpf` varchar(11) not null unique,
   `dataCadastro` DATETIME DEFAULT (CURRENT_TIMESTAMP),
+  `cep`varchar(100),
+  `statusPagamento` varchar(20) not null,
   `fk_idUsuario` INT NOT NULL,
-	constraint `fk_paciente_usuario` FOREIGN KEY (`fk_idUsuario`) REFERENCES usuario(`idUsuario`));
+	constraint `fk_paciente_usuario` FOREIGN KEY (`fk_idUsuario`) REFERENCES usuario(`idUsuario`),
+    constraint `chk_paciente_statusPagamento` check (`statusPagamento` in ('Regular', 'Inadimplente')));
       
     create table `consulta` (
   `idConsulta` int primary key auto_increment,
   `dataConsulta` DATETIME NOT NULL,
-  `duracaoMinutos` int not null default 60,
-  `categoria` varchar(100) not null,
-  `statusPagamento` varchar(50) not null,
+  `duracaoMinutos` int not null default 50,
+  `categoria` bool default 0,
   `valorConsulta` DECIMAL(10,2) not null,
+  `valorDesconto` DECIMAL(10,2) not null,
   `valorPago` DECIMAL(10,2) not null,
-  `vencimento` DATE not null,
+  `diaVencimento` TINYINT UNSIGNED NOT NULL,
   `fk_idUsuario` INT NOT NULL,
   `fk_idPaciente` INT NOT NULL,
 	constraint `fk_consulta_usuario` FOREIGN KEY (`fk_idUsuario`) REFERENCES usuario(`idUsuario`),
 	constraint `fk_consulta_paciente` FOREIGN KEY (`fk_idPaciente`) REFERENCES paciente(`idPaciente`),
-	constraint `chk_consulta_categoria` check (`categoria` in ('ComDesconto', 'SemDesconto')),
-    constraint `chk_consulta_statusPagamento` check (`statusPagamento` in ('Pago', 'Pendente')),
+	constraint `chk_consulta_categoria` check (`categoria` in ('0', '1')),
     constraint `chk_consulta_valorConsulta` check (`valorConsulta` >=0),
-    constraint `chk_consulta_valorPago` check (`valorPago` >=0));
+    constraint `chk_consulta_valorDesconto` check (`valorDesconto` >=0),
+    constraint `chk_consulta_valorPago` check (`valorPago` >=0),
+    constraint `chk_consulta_diaVencimento` check (`diaVencimento` between 1 and 30));
     
-     create table `logger`(
+	create table `logger`(
    `idlog` INT PRIMARY KEY AUTO_INCREMENT,
    `mensagem` VARCHAR(255),
    `data` DATETIME DEFAULT (CURRENT_TIMESTAMP));
 
-    -- Sessao do usuario: cada token JWT emitido no login tem um identificador unico (jti).
-    -- A API so aceita o token se a sessao estiver ativa (nao revogada e nao expirada),
-    -- o que permite invalidar o token no logout e na troca de senha.
     create table `sessao` (
   `idSessao` int primary key auto_increment,
   `jti` varchar(36) not null unique,
@@ -70,54 +74,46 @@ drop table if exists `logger`;
 
 																					-- CRUD de Usuario --
 -- Adicionar usuario -- 
-drop procedure if exists InsertUsuario;
+drop procedure if exists InsertUser;
 Delimiter %%
-Create procedure InsertUsuario(in p_cpf varchar(15), in p_senha varchar(64), in p_nome varchar(100), in p_telefone varchar(20), in p_email varchar(100), out p_idUsuario int)
+Create procedure InsertUser(in p_cpf varchar(11), in p_senha varchar(255), in p_nome varchar(100), in p_telefone varchar(20), in p_email varchar(100), out p_idUsuario int)
 begin
 	INSERT INTO usuario (cpf, senha, nome, telefone, email)
-	VALUES (p_cpf, SHA2(p_senha, 256), p_nome, p_telefone, p_email);
+	-- p_senha ja chega com o hash gerado pela API
+	VALUES (p_cpf, p_senha, p_nome, p_telefone, p_email);
 
 	-- Devolve o id gerado para a API
 	set p_idUsuario = LAST_INSERT_ID();
 end %%
 Delimiter ;
--- Call InsertUsuario(@cpf, @senha, @nome, @telefone, @email, @idUsuario);
+-- Call InsertUser(@cpf, @senha, @nome, @telefone, @email, @idUsuario);
 
 -- Atualizar usuario -- 
-drop procedure if exists AtualizarUsuario;
+drop procedure if exists UpdateUser;
 Delimiter %%
-Create procedure AtualizarUsuario(in p_idUsuario int, in p_telefone varchar(20), in p_email varchar(100))
+Create procedure UpdateUser(in p_idUsuario int, in p_telefone varchar(20), in p_email varchar(100))
 begin
-	update usuario 
+	update usuario
 		set telefone = p_telefone, email = p_email
 		where idUsuario = p_idUsuario;
 end %%
 Delimiter ;
--- Call AtualizarUsuario(@id, @telefone, @email);
+-- Call UpdateUser(@id, @telefone, @email);
 
--- Listar usuarios --
+-- Listar usuarios: removido (expunha CPF e e-mail de todos os usuarios) --
 drop procedure if exists GetAllUsuario;
-Delimiter %%
-Create procedure GetAllUsuario()
-begin
-	select idUsuario, cpf, senha, nome, telefone, email
-	from usuario
-    order by dataCadastro;
-end %%
-Delimiter ;
--- Call GetAllUsuario();
 
--- Listar usuarios by id--
-drop procedure if exists GetByIdUsuario;
+-- Listar usuarios por id--
+drop procedure if exists GetUserById;
 Delimiter %%
-Create procedure GetByIdUsuario(in p_idUsuario int)
+Create procedure GetUserById(in p_idUsuario int)
 begin
-	select idUsuario, cpf, senha, nome, telefone, email
+	select idUsuario, cpf, nome, telefone, email
 	from usuario
     where idUsuario = p_idUsuario;
 end %%
 Delimiter ;
--- Call GetByIdUsuario(@id);
+-- Call GetUserById(@id);
 
 -- Trigger: remove consultas e pacientes antes de excluir o usuario --
 drop trigger if exists trg_before_delete_usuario;
@@ -148,9 +144,9 @@ end %%
 Delimiter ;
 
 -- Deletar usuario (com validacao) --
-drop procedure if exists DeleteUsuario;
+drop procedure if exists DeleteUser;
 Delimiter %%
-Create procedure DeleteUsuario(in p_idUsuario int)
+Create procedure DeleteUser(in p_idUsuario int)
 begin
 	declare v_existe int;
 
@@ -160,7 +156,7 @@ begin
 
 	if v_existe = 0 then
 		signal sqlstate '45000'
-			set message_text = 'Usuario nao encontrado';
+			set message_text = 'Usuario nao encontrado', mysql_errno = 50404;
 	end if;
 
 	-- A trigger trg_before_delete_usuario remove consultas e pacientes
@@ -168,64 +164,38 @@ begin
 	where idUsuario = p_idUsuario;
 end %%
 Delimiter ;
--- Call DeleteUsuario(@id);
+-- Call DeleteUser(@id);
 
 
 
 
 																					-- CRUD de Paciente --
 -- Adicionar paciente -- 
-drop procedure if exists InsertPaciente;
+drop procedure if exists InsertPatient;
 Delimiter %%
-Create procedure InsertPaciente(in p_nome varchar(100), in p_telefone varchar(20), in p_cpf varchar(15), in p_fkidUsuario int, out p_idPaciente int)
+Create procedure InsertPatient(in p_nome varchar(100), in p_telefone varchar(20), in p_cpf varchar(11), in p_cep varchar(100), in p_statusPagamento varchar(20), in p_fkidUsuario int, out p_idPaciente int)
 begin
-	INSERT INTO paciente (nome, telefone, cpf, fk_idUsuario)
-	VALUES (p_nome, p_telefone, p_cpf, p_fkidUsuario);
+	INSERT INTO paciente (nome, telefone, cpf, cep, statusPagamento, fk_idUsuario)
+	VALUES (p_nome, p_telefone, p_cpf, p_cep, p_statusPagamento, p_fkidUsuario);
 
 	-- Devolve o id gerado para a API
 	set p_idPaciente = LAST_INSERT_ID();
 end %%
 Delimiter ;
--- Call InsertPaciente(@nome, @telefone, @cpf, @id, @idPaciente);
+-- Call InsertPatient(@nome, @telefone, @cpf, @cep, @statusPagamento, @id, @idPaciente);
 
 -- Atualizar pacientes (somente do usuario logado) --
-drop procedure if exists AtualizarPaciente;
+drop procedure if exists UpdatePatient;
 Delimiter %%
-Create procedure AtualizarPaciente(in p_idPaciente int, in p_idUsuario int, in p_nome varchar(100), in p_telefone varchar(20))
+Create procedure UpdatePatient(in p_idPaciente int, in p_idUsuario int, in p_nome varchar(100), in p_telefone varchar(20), in p_cep varchar(100), in p_statusPagamento varchar(20))
 begin
 	update paciente
-		set nome = p_nome, telefone = p_telefone
+		set nome = p_nome, telefone = p_telefone, cep = p_cep, statusPagamento = p_statusPagamento
 		where idPaciente = p_idPaciente
 		  and fk_idUsuario = p_idUsuario;
 end %%
 Delimiter ;
--- Call AtualizarPaciente(@id, @idUsuario, @nome, @telefone);
-
--- Listar pacientes do usuario logado --
-drop procedure if exists GetAllPacientes;
-Delimiter %%
-Create procedure GetAllPacientes(in p_idUsuario int)
-begin
-	select idPaciente, nome, telefone, cpf, fk_idUsuario
-	from paciente
-	where fk_idUsuario = p_idUsuario
-    order by dataCadastro;
-end %%
-Delimiter ;
--- Call GetAllPacientes(@idUsuario);
-
--- Listar paciente by id (somente do usuario logado) --
-drop procedure if exists GetByIdPaciente;
-Delimiter %%
-Create procedure GetByIdPaciente(in p_idPaciente int, in p_idUsuario int)
-begin
-	select idPaciente, nome, telefone, cpf, fk_idUsuario
-	from paciente
-    where idPaciente = p_idPaciente
-      and fk_idUsuario = p_idUsuario;
-end %%
-Delimiter ;
--- Call GetByIdPaciente(@id, @idUsuario);
+-- Call UpdatePatient(@id, @idUsuario, @nome, @telefone, @cep, @p_statusPagamento);
 
 -- Trigger: remove consultas antes de excluir o paciente --
 drop trigger if exists trg_before_delete_paciente;
@@ -245,9 +215,9 @@ end %%
 Delimiter ;
 
 -- Deletar Paciente (com validacao, somente do usuario logado) --
-drop procedure if exists DeletePaciente;
+drop procedure if exists DeletePatient;
 Delimiter %%
-Create procedure DeletePaciente(in p_idPaciente int, in p_idUsuario int)
+Create procedure DeletePatient(in p_idPaciente int, in p_idUsuario int)
 begin
 	declare v_existe int;
 
@@ -259,7 +229,7 @@ begin
 
 	if v_existe = 0 then
 		signal sqlstate '45000'
-			set message_text = 'Paciente nao encontrado';
+			set message_text = 'Paciente nao encontrado', mysql_errno = 50404;
 	end if;
 
 	-- A trigger trg_before_delete_paciente remove consultas do paciente
@@ -267,25 +237,19 @@ begin
 	where idPaciente= p_idPaciente;
 end %%
 Delimiter ;
--- Call DeletePaciente(@id, @idUsuario);
+-- Call DeletePatient(@id, @idUsuario);
 
 
 																					-- CRUD de Consulta --
 -- Adicionar consulta (agendamento) -- 
-drop procedure if exists InsertConsulta;
+drop procedure if exists InsertConsultation;
 Delimiter %%
-Create procedure InsertConsulta(in p_dataConsulta datetime, in p_duracaoMinutos int, in p_categoria varchar(100), in p_statusPagamento varchar(50), in p_valorConsulta DECIMAL(10,2), in p_valorPago DECIMAL(10,2), in p_vencimento date, in p_fkidUsuario int, in p_fkidPaciente int, out p_idConsulta int)
+Create procedure InsertConsultation(in p_dataConsulta datetime, in p_duracaoMinutos int, in p_categoria bool, in p_valorConsulta DECIMAL(10,2), in p_valorDesconto DECIMAL(10,2), in p_valorPago DECIMAL(10,2), in p_diaVencimento TINYINT UNSIGNED, in p_fkidUsuario int, in p_fkidPaciente int, out p_idConsulta int)
 begin
 	declare v_pacienteDoUsuario int;
 	declare v_conflito int;
 
-	-- 1. Nao permite agendar no passado
-	if p_dataConsulta < now() then
-		signal sqlstate '45000'
-			set message_text = 'Nao e possivel agendar consulta em data passada';
-	end if;
-
-	-- 2. O paciente precisa ser deste usuario
+	-- 1. O paciente precisa ser deste usuario
 	select count(*) into v_pacienteDoUsuario
 	from paciente
 	where idPaciente = p_fkidPaciente
@@ -293,10 +257,10 @@ begin
 
 	if v_pacienteDoUsuario = 0 then
 		signal sqlstate '45000'
-			set message_text = 'Paciente nao pertence a este usuario';
+			set message_text = 'Paciente nao pertence a este usuario', mysql_errno = 50400;
 	end if;
 
-	-- 3. Conflito de horario com outra consulta do mesmo usuario
+	-- 2. Conflito de horario com outra consulta do mesmo usuario
 	select count(*) into v_conflito
 	from consulta
 	where fk_idUsuario = p_fkidUsuario
@@ -305,11 +269,11 @@ begin
 
 	if v_conflito > 0 then
 		signal sqlstate '45000'
-			set message_text = 'Conflito de horario com outra consulta';
+			set message_text = 'Conflito de horario com outra consulta', mysql_errno = 50409;
 	end if;
 
-	INSERT INTO consulta (dataConsulta, duracaoMinutos, categoria, statusPagamento, valorConsulta, valorPago, vencimento, fk_idUsuario, fk_idPaciente)
-	VALUES (p_dataConsulta, p_duracaoMinutos, p_categoria, p_statusPagamento, p_valorConsulta, p_valorPago, p_vencimento, p_fkidUsuario, p_fkidPaciente);
+	INSERT INTO consulta (dataConsulta, duracaoMinutos, categoria, valorConsulta, valorDesconto, valorPago, diaVencimento, fk_idUsuario, fk_idPaciente)
+	VALUES (p_dataConsulta, p_duracaoMinutos, p_categoria, p_valorConsulta, p_valorDesconto, p_valorPago, p_diaVencimento, p_fkidUsuario, p_fkidPaciente);
 
 	-- Devolve o id gerado para a API
 	set p_idConsulta = LAST_INSERT_ID();
@@ -317,9 +281,9 @@ end %%
 Delimiter ;
 
 -- Atualizar consultas por ID (Reagendamento, somente do usuario logado) --
-drop procedure if exists AtualizarConsultaPorID;
+drop procedure if exists UpdateConsultationById;
 Delimiter %%
-Create procedure AtualizarConsultaPorID(in p_idConsulta int, in p_idUsuario int, in p_dataConsulta datetime, in p_duracaoMinutos int, in p_categoria varchar(100), in p_statusPagamento varchar(50), in p_valorConsulta DECIMAL(10,2), in p_valorPago DECIMAL(10,2), in p_vencimento date)
+Create procedure UpdateConsultationById(in p_idConsulta int, in p_idUsuario int, in p_dataConsulta datetime, in p_duracaoMinutos int, in p_categoria bool, in p_valorConsulta DECIMAL(10,2), in p_valorDesconto DECIMAL(10,2), in p_valorPago DECIMAL(10,2), in p_diaVencimento TINYINT UNSIGNED)
 begin
 	declare v_idUsuario int;
 	declare v_dataAtual datetime;
@@ -334,13 +298,13 @@ begin
 
 	if v_idUsuario is null then
 		signal sqlstate '45000'
-			set message_text = 'Consulta nao encontrada';
+			set message_text = 'Consulta nao encontrada', mysql_errno = 50404;
 	end if;
 
 	-- 2. So valida data passada quando a consulta esta sendo reagendada
 	if p_dataConsulta <> v_dataAtual and p_dataConsulta < now() then
 		signal sqlstate '45000'
-			set message_text = 'Nao e possivel agendar consulta em data passada';
+			set message_text = 'Nao e possivel agendar consulta em data passada', mysql_errno = 50400;
 	end if;
 
 	-- 3. Conflito de horario com outra consulta do mesmo usuario
@@ -353,35 +317,22 @@ begin
 
 	if v_conflito > 0 then
 		signal sqlstate '45000'
-			set message_text = 'Conflito de horario com outra consulta';
+			set message_text = 'Conflito de horario com outra consulta', mysql_errno = 50409;
 	end if;
 
 	-- 4. Atualiza a consulta
 	update consulta 
 		set dataConsulta = p_dataConsulta, duracaoMinutos = p_duracaoMinutos, categoria = p_categoria,
-		    statusPagamento = p_statusPagamento, valorConsulta = p_valorConsulta, valorPago = p_valorPago,
-		    vencimento = p_vencimento
+			valorConsulta = p_valorConsulta, valorDesconto = p_valorDesconto, valorPago = p_valorPago,
+		    diaVencimento = p_diaVencimento
 		where idConsulta = p_idConsulta;
 end %%
 Delimiter ;
 
--- Listar consultas do usuario logado --
-drop procedure if exists GetAllConsultas;
-Delimiter %%
-Create procedure GetAllConsultas(in p_idUsuario int)
-begin
-	select idConsulta, dataConsulta, duracaoMinutos, categoria, statusPagamento, valorConsulta, valorPago, vencimento, fk_idUsuario, fk_idPaciente
-	from consulta
-	where fk_idUsuario = p_idUsuario
-    order by dataConsulta;
-end %%
-Delimiter ;
--- Call GetAllConsultas(@idUsuario);
-
 -- Deletar Consulta (com validacao, somente do usuario logado) --
-drop procedure if exists DeleteConsulta;
+drop procedure if exists DeleteConsultation;
 Delimiter %%
-Create procedure DeleteConsulta(in p_idConsulta int, in p_idUsuario int)
+Create procedure DeleteConsultation(in p_idConsulta int, in p_idUsuario int)
 begin
 	declare v_existe int;
 
@@ -392,61 +343,66 @@ begin
 
 	if v_existe = 0 then
 		signal sqlstate '45000'
-			set message_text = 'Consulta nao encontrada';
+			set message_text = 'Consulta nao encontrada', mysql_errno = 50404;
 	end if;
 
 	delete from consulta
 	where idConsulta = p_idConsulta;
 end %%
 Delimiter ;
--- Call DeleteConsulta(@id, @idUsuario);
+-- Call DeleteConsultation(@id, @idUsuario);
 
 
 																						-- Fluxos --
 -- Login --
--- Valida as credenciais e abre a sessao do token JWT gerado pela API (p_jti),
--- valida por p_minutos a partir de agora.
+-- A conferencia da senha e feita na API (hash com salt). O fluxo e:
+--   1. GetLoginByCpf devolve o usuario e o hash da senha;
+--   2. se a senha nao confere, a API chama RegisterLoginFailure;
+--   3. se confere, a API chama Login, que abre a sessao do token JWT (p_jti) valida por p_minutos.
+drop procedure if exists GetLoginByCpf;
+Delimiter %%
+Create procedure GetLoginByCpf(in p_cpf varchar(11))
+begin
+	select idUsuario, nome, email, senha
+	from usuario
+	where cpf = p_cpf;
+end %%
+Delimiter ;
+-- Call GetLoginByCpf(@cpf);
+
+drop procedure if exists RegisterLoginFailure;
+Delimiter %%
+Create procedure RegisterLoginFailure(in p_cpf varchar(11))
+begin
+	insert into logger (mensagem)
+	values (concat('Falha de login para o CPF ', p_cpf));
+end %%
+Delimiter ;
+-- Call RegisterLoginFailure(@cpf);
+
 drop procedure if exists Login;
 Delimiter %%
-Create procedure Login(in p_cpf varchar(15), in p_senha varchar(64), in p_jti varchar(36), in p_minutos int)
+Create procedure Login(in p_idUsuario int, in p_jti varchar(36), in p_minutos int)
 begin
-	declare v_idUsuario int;
-
-	set v_idUsuario = (select idUsuario
-	                   from usuario
-	                   where cpf = p_cpf
-	                     and senha = SHA2(p_senha, 256));
-
-	if v_idUsuario is null then
-		insert into logger (mensagem)
-		values (concat('Falha de login para o CPF ', p_cpf));
-
-		signal sqlstate '45000'
-			set message_text = 'CPF ou senha inválidos';
-	end if;
-
 	-- Remove sessoes antigas (expiradas ou encerradas) do usuario; o historico fica no logger
 	delete from sessao
-	where fk_idUsuario = v_idUsuario
+	where fk_idUsuario = p_idUsuario
 	  and (revogada = true or expiraEm < now());
 
 	insert into sessao (jti, fk_idUsuario, expiraEm)
-	values (p_jti, v_idUsuario, date_add(now(), interval p_minutos minute));
+	values (p_jti, p_idUsuario, date_add(now(), interval p_minutos minute));
 
 	insert into logger (mensagem)
-	values (concat('Login do usuario ', v_idUsuario));
-
-	select idUsuario, nome, email
-	from usuario
-	where idUsuario = v_idUsuario;
+	values (concat('Login do usuario ', p_idUsuario));
 end %%
 Delimiter ;
+-- Call Login(@idUsuario, @jti, @minutos);
 
 -- Validar sessao --
 -- Chamado pela API a cada requisicao autenticada: devolve 1 se o token ainda vale, 0 se nao
-drop procedure if exists ValidarSessao;
+drop procedure if exists ValidateSession;
 Delimiter %%
-Create procedure ValidarSessao(in p_jti varchar(36))
+Create procedure ValidateSession(in p_jti varchar(36))
 begin
 	select count(*)
 	from sessao
@@ -455,13 +411,13 @@ begin
 	  and expiraEm > now();
 end %%
 Delimiter ;
--- Call ValidarSessao(@jti);
+-- Call ValidateSession(@jti);
 
 -- Logout --
 -- Revoga a sessao do token; a partir dai a API rejeita o token mesmo antes de expirar
-drop procedure if exists RegistrarLogout;
+drop procedure if exists Logout;
 Delimiter %%
-Create procedure RegistrarLogout(in p_jti varchar(36))
+Create procedure Logout(in p_jti varchar(36))
 begin
 	declare v_idUsuario int;
 
@@ -477,15 +433,15 @@ begin
 	values (concat('Logout do usuario ', v_idUsuario));
 end %%
 Delimiter ;
--- Call RegistrarLogout(@jti);
+-- Call Logout(@jti);
 
 -- Recuperar senha por e-mail (etapa 1) --
 -- Confere CPF + e-mail e guarda o hash do codigo de 6 digitos gerado pela API, valido por p_minutos.
--- A senha atual NAO e alterada aqui: so muda quando o codigo for confirmado em AtualizarSenha.
+-- A senha atual NAO e alterada aqui: so muda quando o codigo for confirmado em UpdatePassword.
 -- Devolve o nome do usuario para a API montar o e-mail.
-drop procedure if exists RecuperarSenha;
+drop procedure if exists RecoverPassword;
 Delimiter %%
-Create procedure RecuperarSenha(in p_cpf varchar(15), in p_email varchar(100), in p_codigo varchar(6), in p_minutos int)
+Create procedure RecoverPassword(in p_cpf varchar(11), in p_email varchar(100), in p_codigo varchar(6), in p_minutos int)
 begin
 	declare v_idUsuario int;
 
@@ -499,7 +455,7 @@ begin
 		values (concat('Falha na recuperacao de senha para o CPF ', p_cpf));
 
 		signal sqlstate '45000'
-			set message_text = 'CPF ou e-mail inválidos';
+			set message_text = 'CPF ou e-mail inválidos', mysql_errno = 50400;
 	end if;
 
 	-- Um novo pedido substitui o codigo anterior e zera as tentativas
@@ -517,20 +473,20 @@ begin
 	where idUsuario = v_idUsuario;
 end %%
 Delimiter ;
--- Call RecuperarSenha(@cpf, @email, @codigo, @minutos);
+-- Call RecoverPassword(@cpf, @email, @codigo, @minutos);
 
--- Atualizar senha (etapa 2) --
--- Recebe CPF, codigo recebido por e-mail, nova senha e confirmacao.
--- O codigo vale uma vez, expira e e invalidado apos 5 tentativas erradas.
-drop procedure if exists AtualizarSenha;
+-- Conferir codigo de recuperacao (etapa 2) --
+-- Confere o codigo recebido por e-mail. O codigo expira e e invalidado apos 5 tentativas erradas.
+-- Devolve o id e o hash da senha atual: a API usa o hash para impedir que a nova senha seja igual a atual.
+drop procedure if exists CheckRecoveryCode;
 Delimiter %%
-Create procedure AtualizarSenha(in p_cpf varchar(15), in p_codigo varchar(6), in p_novaSenha varchar(64), in p_confirmacao varchar(64))
+Create procedure CheckRecoveryCode(in p_cpf varchar(11), in p_codigo varchar(6), out p_idUsuario int, out p_senhaAtual varchar(255))
 begin
 	declare v_idUsuario int;
 	declare v_codigo varchar(64);
 	declare v_expiraEm datetime;
 	declare v_tentativas int;
-	declare v_senhaAtual varchar(64);
+	declare v_senhaAtual varchar(255);
 
 	select idUsuario, codigoRecuperacao, codigoExpiraEm, codigoTentativas, senha
 	into v_idUsuario, v_codigo, v_expiraEm, v_tentativas, v_senhaAtual
@@ -540,7 +496,7 @@ begin
 	-- Sem pedido de recuperacao, codigo expirado ou tentativas esgotadas
 	if v_idUsuario is null or v_codigo is null or v_expiraEm < now() or v_tentativas >= 5 then
 		signal sqlstate '45000'
-			set message_text = 'Código de recuperação inválido ou expirado';
+			set message_text = 'Código de recuperação inválido ou expirado', mysql_errno = 50400;
 	end if;
 
 	if v_codigo <> SHA2(p_codigo, 256) then
@@ -552,35 +508,39 @@ begin
 		values (concat('Codigo de recuperacao incorreto para o usuario ', v_idUsuario));
 
 		signal sqlstate '45000'
-			set message_text = 'Código de recuperação inválido ou expirado';
+			set message_text = 'Código de recuperação inválido ou expirado', mysql_errno = 50400;
 	end if;
 
-	if p_novaSenha <> p_confirmacao then
-		signal sqlstate '45000'
-			set message_text = 'A confirmação não confere com a nova senha';
-	end if;
+	set p_idUsuario = v_idUsuario;
+	set p_senhaAtual = v_senhaAtual;
+end %%
+Delimiter ;
+-- Call CheckRecoveryCode(@cpf, @codigo, @idUsuario, @senhaAtual);
 
-	if char_length(p_novaSenha) < 6 then
-		signal sqlstate '45000'
-			set message_text = 'A nova senha deve ter no mínimo 6 caracteres';
-	end if;
+-- Atualizar senha (etapa 3) --
+-- Recebe CPF, codigo e o hash da nova senha gerado pela API. Confirmacao, tamanho minimo e
+-- "nova senha diferente da atual" sao validados na API. O codigo e conferido de novo aqui
+-- para que a troca so aconteca com um codigo valido, e vale uma unica vez.
+drop procedure if exists UpdatePassword;
+Delimiter %%
+Create procedure UpdatePassword(in p_cpf varchar(11), in p_codigo varchar(6), in p_novaSenha varchar(255))
+begin
+	declare v_idUsuario int;
+	declare v_senhaAtual varchar(255);
 
-	if SHA2(p_novaSenha, 256) = v_senhaAtual then
-		signal sqlstate '45000'
-			set message_text = 'A nova senha deve ser diferente da senha atual';
-	end if;
+	call CheckRecoveryCode(p_cpf, p_codigo, v_idUsuario, v_senhaAtual);
 
 	-- O codigo e descartado apos o uso.
 	-- A trigger trg_after_update_usuario_senha registra a troca no logger e encerra as sessoes abertas.
 	update usuario
-		set senha = SHA2(p_novaSenha, 256),
+		set senha = p_novaSenha,
 		    codigoRecuperacao = null,
 		    codigoExpiraEm = null,
 		    codigoTentativas = 0
 		where idUsuario = v_idUsuario;
 end %%
 Delimiter ;
--- Call AtualizarSenha(@cpf, @codigo, @novaSenha, @confirmacao);
+-- Call UpdatePassword(@cpf, @codigo, @novaSenhaHash);
 
 -- Trigger: registra no logger toda troca de senha e encerra as sessoes abertas --
 drop trigger if exists trg_after_update_usuario_senha;
@@ -602,56 +562,106 @@ end %%
 Delimiter ;
 
 -- Obter Quantidade de Paciente por Usuário -- 
-drop procedure if exists GetQtdPacientesPorUsuario;
+drop procedure if exists GetPatientCountByUser;
 Delimiter %%
-Create procedure GetQtdPacientesPorUsuario(in p_idUsuario  int)
+Create procedure GetPatientCountByUser(in p_idUsuario int)
 begin
    select count(*) from paciente 
 		where fk_idUsuario = p_idUsuario;
 end %%
 Delimiter ;
--- Call GetQtdPacientesPorUsuario(@id);
+-- Call GetPatientCountByUser(@id);
 
--- Obter Quantidade de Consultas por Paciente (somente do usuario logado) --
-drop procedure if exists GetConsultasPorPacientes;
+-- Obter todas as consultas do usuario logado para tabela de consultas--
+drop procedure if exists GetAllConsultationsTable;
 Delimiter %%
-Create procedure GetConsultasPorPacientes(in p_idPaciente int, in p_idUsuario int)
+Create procedure GetAllConsultationsTable(in p_idUsuario int)
 begin
-   select count(*) from consulta
-		where fk_idPaciente = p_idPaciente
-		  and fk_idUsuario = p_idUsuario;
-end %%
-Delimiter ;
--- Call GetConsultasPorPacientes(@id, @idUsuario);
-
--- Obter Tabela simples do usuario logado --
-drop procedure if exists GetTableSimples;
-Delimiter %%
-Create procedure GetTableSimples(in p_idUsuario int)
-begin
-	select c.idConsulta, p.idPaciente, p.nome, p.telefone, p.cpf, c.dataConsulta
+	select c.idConsulta, p.idPaciente, p.nome, p.telefone, p.cpf, c.dataConsulta, p.statusPagamento
 	from consulta c
 	inner join paciente p on p.idPaciente = c.fk_idPaciente
 	where c.fk_idUsuario = p_idUsuario
 	order by c.dataConsulta;
 end %%
 Delimiter ;
--- Call GetTableSimples(@idUsuario);
+-- Call GetAllConsultationsTable(@idUsuario);
 
--- Listar proximas consultas do usuario --
-drop procedure if exists GetProximasConsultas;
+-- Listar detalhes das consultas do usuario logado --
+drop procedure if exists GetAllConsultationDetail;
 Delimiter %%
-Create procedure GetProximasConsultas(in p_idUsuario int)
+Create procedure GetAllConsultationDetail(in p_idUsuario int)
 begin
-	select c.idConsulta, p.nome as paciente, c.dataConsulta, c.duracaoMinutos,
-	       c.categoria, c.statusPagamento, c.valorConsulta
+	select c.categoria, c.valorConsulta, c.valorDesconto, c.valorPago, c.diaVencimento
 	from consulta c
 	inner join paciente p on p.idPaciente = c.fk_idPaciente
 	where c.fk_idUsuario = p_idUsuario
-	  and c.dataConsulta >= now()
 	order by c.dataConsulta;
 end %%
 Delimiter ;
+-- Call GetAllConsultationDetail(@idUsuario);
+
+-- Obter valor da consulta (somente do usuario logado) --
+-- categoria = 1: aplica o desconto (valorConsulta - valorDesconto, nunca abaixo de zero)
+-- categoria = 0: devolve o valorConsulta sem desconto
+drop procedure if exists GetConsultationValue;
+Delimiter %%
+Create procedure GetConsultationValue(in p_idConsulta int, in p_idUsuario int)
+begin
+	declare v_existe int;
+
+	-- Consulta de outro usuario e tratada como inexistente
+	select count(*) into v_existe
+	from consulta
+	where idConsulta = p_idConsulta
+	  and fk_idUsuario = p_idUsuario;
+
+	if v_existe = 0 then
+		signal sqlstate '45000'
+			set message_text = 'Consulta nao encontrada', mysql_errno = 50404;
+	end if;
+
+	select case
+	           when categoria = 1 then greatest(valorConsulta - valorDesconto, 0)
+	           else valorConsulta
+	       end as valorConsulta
+	from consulta
+	where idConsulta = p_idConsulta;
+end %%
+Delimiter ;
+-- Call GetConsultationValue(@idConsulta, @idUsuario);
+
+-- Definir status de pagamento do paciente (somente do usuario logado) --
+-- p_regular = true: statusPagamento passa a ser 'Regular'
+-- p_regular = false: statusPagamento passa a ser 'Inadimplente'
+-- Devolve o statusPagamento gravado
+drop procedure if exists SetPatientPaymentStatus;
+Delimiter %%
+Create procedure SetPatientPaymentStatus(in p_idPaciente int, in p_idUsuario int, in p_regular bool)
+begin
+	declare v_existe int;
+
+	-- Paciente de outro usuario e tratado como inexistente
+	select count(*) into v_existe
+	from paciente
+	where idPaciente = p_idPaciente
+	  and fk_idUsuario = p_idUsuario;
+
+	if v_existe = 0 then
+		signal sqlstate '45000'
+			set message_text = 'Paciente nao encontrado', mysql_errno = 50404;
+	end if;
+
+	update paciente
+		set statusPagamento = if(p_regular, 'Regular', 'Inadimplente')
+		where idPaciente = p_idPaciente;
+
+	select statusPagamento
+	from paciente
+	where idPaciente = p_idPaciente;
+end %%
+Delimiter ;
+-- Call SetPatientPaymentStatus(@idPaciente, @idUsuario, true);
+
 
 
 

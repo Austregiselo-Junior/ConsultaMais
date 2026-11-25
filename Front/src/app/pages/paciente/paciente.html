@@ -32,6 +32,7 @@
           <th>PACIENTE</th>
           <th>TELEFONE PARA CONTATO</th>
           <th>DATA DA CONSULTA</th>
+          <th>PAGAMENTO</th>
           <th>AÇÕES</th>
         </tr>
       </thead>
@@ -45,6 +46,7 @@
             {{ paciente.dataConsulta | date: 'dd/MM/yyyy' }} às
             {{ paciente.dataConsulta | date: 'HH:mm' }}
           </td>
+          <td>{{ paciente.statusPagamento }}</td>
           <td>
             <button type="button" class="btn GenericButton me-2" (click)="handleDetalhesClick(paciente)">
               Detalhes
@@ -96,6 +98,7 @@
       <p><strong>Nome:</strong> {{ detalhes.nome }}</p>
       <p><strong>Telefone:</strong> {{ detalhes.telefone }}</p>
       <p><strong>CPF:</strong> {{ detalhes.cpf }}</p>
+      <p><strong>CEP:</strong> {{ detalhes.cep || '-' }}</p>
       <p>
         <strong>Data da Consulta:</strong>
         {{ detalhes.dataConsulta | date: 'dd/MM/yyyy' }} às
@@ -104,12 +107,18 @@
       <p><strong>Duração:</strong> {{ detalhes.duracaoMinutos }} min</p>
       <p>
         <strong>Categoria:</strong>
-        {{ detalhes.categoria === 'ComDesconto' ? 'Com desconto' : 'Sem desconto' }}
+        {{ detalhes.categoria ? 'Com desconto' : 'Sem desconto' }}
       </p>
       <p><strong>Valor da Consulta:</strong> {{ detalhes.valorConsulta | currency: 'BRL' }}</p>
+      @if (detalhes.categoria) {
+      <p><strong>Valor do Desconto:</strong> {{ detalhes.valorDesconto | currency: 'BRL' }}</p>
+      }
       <p><strong>Valor Pago:</strong> {{ detalhes.valorPago | currency: 'BRL' }}</p>
-      <p><strong>Vencimento:</strong> {{ detalhes.vencimento | date: 'dd/MM/yyyy' }}</p>
-      <p><strong>Situação do Pagamento:</strong> {{ detalhes.statusPagamento }}</p>
+      <p><strong>Vencimento:</strong> todo dia {{ detalhes.diaVencimento }}</p>
+      <p>
+        <strong>Situação do Pagamento:</strong>
+        {{ detalhes.statusPagamento }}
+      </p>
       <ng-container rodape>
         <button type="button" class="btn GenericButton" (click)="pacienteDetalhes.set(null)">
           Fechar

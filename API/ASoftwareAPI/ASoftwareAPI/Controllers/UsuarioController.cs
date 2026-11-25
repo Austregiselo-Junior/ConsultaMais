@@ -1,8 +1,6 @@
 using ASoftwareVersaoFisioterapiaAPI.DTOs.Request;
-using ASoftwareVersaoFisioterapiaAPI.DTOs.Response;
-using ASoftwareVersaoFisioterapiaAPI.Model;
 using ASoftwareVersaoFisioterapiaAPI.Repositories.Interfaces;
-using ASoftwareVersaoFisioterapiaAPI.Services.Cpf;
+using ASoftwareVersaoFisioterapiaAPI.Services.Interfaces;
 using ASoftwareVersaoFisioterapiaAPI.Services.Token;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -15,86 +13,64 @@ namespace ASoftwareVersaoFisioterapiaAPI.Controllers
     public class UsuarioController : ControllerBase
     {
         private readonly IUsuarioRepository _usuarioRepository;
-        private readonly ICpfService _cpfService;
+        private readonly ISenhaService _senhaService;
+        private int IdUsuario => User.IdUsuario();
 
-        public UsuarioController(IUsuarioRepository usuarioRepository, ICpfService cpfService)
+        public UsuarioController(IUsuarioRepository usuarioRepository, ISenhaService senhaService)
         {
             _usuarioRepository = usuarioRepository;
-            _cpfService = cpfService;
-        }
-
-        [HttpGet]
-        public async Task<ActionResult<IEnumerable<Usuario>>> Get()
-        {
-            return Ok(await _usuarioRepository.GetAllAsync());
+            _senhaService = senhaService;
         }
 
         [HttpGet("{id:int}", Name = "ObterUsuario")]
-        public async Task<ActionResult<Usuario>> GetById(int id)
+        public async Task<ActionResult<GetUserByIdDTO>> GetById(int id)
         {
-            if (id != User.IdUsuario())
+            if (id != IdUsuario)
                 return AcessoNegado();
 
-            var usuario = await _usuarioRepository.GetByIdAsync(id);
+            var usuario = await _usuarioRepository.GetUserById(id);
             return (usuario is null) ? NotFound(new { message = "Usuario não encontrado." }) : Ok(usuario);
         }
 
         [HttpPost]
         [AllowAnonymous]
-        public async Task<ActionResult<Usuario>> Post(UsuarioCreateRequest request)
+        public async Task<ActionResult<int>> Post(InsertUserDTO request)
         {
-            var cpf = _cpfService.Validate(request.Cpf);
-            if (!cpf.Valido)
-                return BadRequest(new { message = cpf.Mensagem });
-
-            request.Cpf = cpf.Cpf;
-
-            var id = await _usuarioRepository.InsertAsync(request);
-            var usuario = await _usuarioRepository.GetByIdAsync(id);
+            var id = await _usuarioRepository.InsertUserAsync(request, _senhaService.GerarHash(request.Senha));
+            var usuario = await _usuarioRepository.GetUserById(id);
             return new CreatedAtRouteResult("ObterUsuario", new { id }, usuario);
         }
 
         [HttpPut("{id:int}")]
-        public async Task<ActionResult<Usuario>> Put(int id, UsuarioUpdateRequest request)
+        public async Task<ActionResult> Put(int id, UpdateUserDTO request)
         {
-            if (id != User.IdUsuario())
+            if (id != IdUsuario)
                 return AcessoNegado();
 
-            // AtualizarUsuario não valida existência, então verificamos antes
-            if (await _usuarioRepository.GetByIdAsync(id) is null)
+            if (await _usuarioRepository.GetUserById(id) is null)
                 return NotFound(new { message = "Usuario não encontrado." });
 
-            await _usuarioRepository.UpdateAsync(id, request);
-            return Ok(await _usuarioRepository.GetByIdAsync(id));
+            await _usuarioRepository.UpdateUserAsync(id, request);
+            return Ok();
         }
 
         [HttpDelete("{id:int}")]
         public async Task<ActionResult> Delete(int id)
         {
-            if (id != User.IdUsuario())
+            if (id != IdUsuario)
                 return AcessoNegado();
 
-            // A procedure valida a existência e a trigger remove pacientes, consultas e sessões
-            await _usuarioRepository.DeleteAsync(id);
+            await _usuarioRepository.DeleteUserAsync(id);
             return Ok(new { message = "Usuario excluído com sucesso." });
         }
 
         [HttpGet("{id:int}/QtdPacientes")]
         public async Task<ActionResult> GetQtdPacientes(int id)
         {
-            if (id != User.IdUsuario())
+            if (id != IdUsuario)
                 return AcessoNegado();
 
-            return Ok(new { quantidade = await _usuarioRepository.GetQtdPacientesAsync(id) });
-        }
-
-        [HttpGet("{id:int}/ProximasConsultas")]
-        public async Task<ActionResult<IEnumerable<ProximaConsultaItem>>> GetProximasConsultas(int id)
-        {
-            if (id != User.IdUsuario())
-                return AcessoNegado();
-
-            return Ok(await _usuarioRepository.GetProximasConsultasAsync(id));
+            return Ok(new { quantidade = await _usuarioRepository.GetPatientCountByUser(id) });
         }
 
         private ObjectResult AcessoNegado() =>

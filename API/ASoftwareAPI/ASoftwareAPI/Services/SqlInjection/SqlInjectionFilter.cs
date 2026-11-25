@@ -1,3 +1,4 @@
+using ASoftwareVersaoFisioterapiaAPI.Services.Interfaces;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using System.Reflection;
@@ -5,8 +6,9 @@ using System.Reflection;
 namespace ASoftwareVersaoFisioterapiaAPI.Services.SqlInjection
 {
     /// <summary>
-    /// Filtro global: em todo POST e PUT, verifica os textos recebidos com o ISqlInjectionService
-    /// e responde 400 antes de chegar ao controller caso encontre um padrão suspeito.
+    /// Filtro global: em todo POST e PUT, verifica com o ISqlInjectionService apenas as propriedades
+    /// marcadas com [ValidarSqlInjection] (CPF, e-mail, senha e confirmação) e responde 400 antes de
+    /// chegar ao controller caso encontre um padrão suspeito. Os demais campos não são verificados.
     /// </summary>
     public class SqlInjectionFilter : IActionFilter
     {
@@ -43,18 +45,15 @@ namespace ASoftwareVersaoFisioterapiaAPI.Services.SqlInjection
 
         private string? FindInvalidField(string nome, object? valor)
         {
-            if (valor is string texto)
-                return _sqlInjectionService.ContemSqlInjection(texto) ? nome : null;
-
-            if (valor is null || valor.GetType().IsValueType)
+            if (valor is null || valor is string || valor.GetType().IsValueType)
                 return null;
 
-            // DTOs de request: verifica cada propriedade string, exceto as marcadas com [IgnorarSqlInjection]
+            // DTOs de request: verifica só as propriedades string marcadas com atributo [ValidarSqlInjection]
             var propriedades = valor.GetType()
                 .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                .Where(p => p.PropertyType == typeof(string) && p.GetCustomAttribute<IgnorarSqlInjectionAttribute>() is null);
+                .Where(p => p.PropertyType == typeof(string) && p.GetCustomAttribute<ValidarSqlInjectionAttribute>() is not null);
 
-            foreach (var propriedade in propriedades) // DOTO: Validar se esse for é necessário.
+            foreach (var propriedade in propriedades)
             {
                 if (_sqlInjectionService.ContemSqlInjection((string?)propriedade.GetValue(valor)))
                     return propriedade.Name;
@@ -62,5 +61,6 @@ namespace ASoftwareVersaoFisioterapiaAPI.Services.SqlInjection
 
             return null;
         }
+
     }
 }

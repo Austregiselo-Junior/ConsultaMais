@@ -20,6 +20,7 @@ export class CadastroPage {
   protected cpf = '';
   protected telefone = '';
   protected email = '';
+  protected valorConsulta: number | null = null;
   protected senha = '';
   protected confirmacao = '';
   protected readonly error = signal<string | null>(null);
@@ -29,6 +30,10 @@ export class CadastroPage {
     // Conferências rápidas antes de chamar a API (a API também valida a senha)
     if (this.senha.length < 6) {
       this.error.set('A senha deve ter no mínimo 6 caracteres');
+      return;
+    }
+    if (this.valorConsulta === null || this.valorConsulta < 0) {
+      this.error.set('Informe o valor da consulta');
       return;
     }
     if (this.senha !== this.confirmacao) {
@@ -46,6 +51,7 @@ export class CadastroPage {
         telefone: this.telefone,
         email: this.email,
         senha: this.senha,
+        valorConsulta: this.valorConsulta,
       })
       .subscribe({
         next: () => {

@@ -1,7 +1,6 @@
-namespace ASoftwareVersaoFisioterapiaAPI.DTOs.Response
+namespace ASoftwareVersaoFisioterapiaAPI.DTOs.Authorization
 {
-    // Retorno da procedure Login
-    public class UsuarioLogado
+    public class UsuarioLogadoDTO
     {
         public int IdUsuario { get; set; }
         public string Nome { get; set; } = string.Empty;

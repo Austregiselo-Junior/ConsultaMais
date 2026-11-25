@@ -12,6 +12,6 @@ import { PacienteComConsulta } from '../../models/paciente';
 export class PacienteForm {
   @Input({ required: true }) paciente!: PacienteComConsulta;
   @Input() prefixo = '';
-  /** Na edição o CPF não pode ser alterado (PUT /Paciente só aceita nome e telefone). */
+  /** Na edição o CPF não pode ser alterado (PUT /Paciente só aceita nome, telefone, CEP e situação do pagamento). */
   @Input() edicao = false;
 }

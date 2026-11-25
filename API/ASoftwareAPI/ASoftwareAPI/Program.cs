@@ -2,8 +2,9 @@ using ASoftwareVersaoFisioterapiaAPI.Data;
 using ASoftwareVersaoFisioterapiaAPI.HandlerExceptions;
 using ASoftwareVersaoFisioterapiaAPI.Repositories;
 using ASoftwareVersaoFisioterapiaAPI.Repositories.Interfaces;
-using ASoftwareVersaoFisioterapiaAPI.Services.Cpf;
 using ASoftwareVersaoFisioterapiaAPI.Services.Email;
+using ASoftwareVersaoFisioterapiaAPI.Services.Interfaces;
+using ASoftwareVersaoFisioterapiaAPI.Services.Senha;
 using ASoftwareVersaoFisioterapiaAPI.Services.SqlInjection;
 using ASoftwareVersaoFisioterapiaAPI.Services.Token;
 using Dapper;
@@ -86,7 +87,7 @@ builder.Services.AddAuthorization();
 // Permite ao Dapper mapear colunas como fk_idUsuario para a propriedade FkIdUsuario
 DefaultTypeMap.MatchNamesWithUnderscores = true;
 
-// Conexão com o banco: a API apenas chama as procedures do FisioDB
+// Conexão com o banco: a API apenas chama as procedures do ConsultaMais
 builder.Services.AddSingleton<IDbConnectionFactory, DbConnectionFactory>();
 
 builder.Services.AddScoped<IUsuarioRepository, UsuarioRepository>();
@@ -94,9 +95,9 @@ builder.Services.AddScoped<IPacienteRepository, PacienteRepository>();
 builder.Services.AddScoped<IConsultaRepository, ConsultaRepository>();
 builder.Services.AddScoped<IAuthRepository, AuthRepository>();
 builder.Services.AddTransient<IEmailService, EmailService>();
-builder.Services.AddTransient<ICpfService, CpfService>();
 builder.Services.AddTransient<ISqlInjectionService, SqlInjectionService>();
 builder.Services.AddSingleton<ITokenService, TokenService>();
+builder.Services.AddSingleton<ISenhaService, SenhaService>();
 
 // Converte os erros das procedures (SIGNAL) em respostas HTTP
 builder.Services.AddExceptionHandler<MySqlExceptionHandler>();

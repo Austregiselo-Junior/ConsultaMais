@@ -1,6 +1,6 @@
 using ASoftwareVersaoFisioterapiaAPI.Data;
-using ASoftwareVersaoFisioterapiaAPI.Model;
 using ASoftwareVersaoFisioterapiaAPI.DTOs.Request;
+using ASoftwareVersaoFisioterapiaAPI.DTOs.Response;
 using ASoftwareVersaoFisioterapiaAPI.Repositories.Interfaces;
 using Dapper;
 using System.Data;
@@ -16,58 +16,70 @@ namespace ASoftwareVersaoFisioterapiaAPI.Repositories
             _connectionFactory = connectionFactory;
         }
 
-        public async Task<IEnumerable<Consulta>> GetAllAsync(int idUsuario)
+        public async Task<IEnumerable<GetAllConsultationTableDetailsDTO>> GetAllConsultationDetail(int idUsuario)
         {
             using var connection = _connectionFactory.CreateConnection();
-            return await connection.QueryAsync<Consulta>("GetAllConsultas",
+            return await connection.QueryAsync<GetAllConsultationTableDetailsDTO>("GetAllConsultationDetail",
                 new { p_idUsuario = idUsuario }, commandType: CommandType.StoredProcedure);
         }
 
-        public async Task<int> InsertAsync(ConsultaCreateRequest consulta, int idUsuario)
+        public async Task<IEnumerable<GetAllConsultationsTableDTO>> GetAllConsultationsTable(int idUsuario)
         {
-            // Data passada, dono do paciente e conflito de horário são validados na procedure
+            using var connection = _connectionFactory.CreateConnection();
+            return await connection.QueryAsync<GetAllConsultationsTableDTO>("GetAllConsultationsTable",
+                new { p_idUsuario = idUsuario }, commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<int> InsertConsultation(CreateConsultationsDTO consulta, int idUsuario)
+        {
             var parameters = new DynamicParameters(new
             {
                 p_dataConsulta = consulta.DataConsulta,
                 p_duracaoMinutos = consulta.DuracaoMinutos,
                 p_categoria = consulta.Categoria,
-                p_statusPagamento = consulta.StatusPagamento,
                 p_valorConsulta = consulta.ValorConsulta,
+                p_valorDesconto = consulta.ValorDesconto,
                 p_valorPago = consulta.ValorPago,
-                p_vencimento = consulta.Vencimento.Date,
+                p_diaVencimento = consulta.DiaVencimento,
                 p_fkidUsuario = idUsuario,
                 p_fkidPaciente = consulta.FkIdPaciente
             });
             parameters.Add("p_idConsulta", dbType: DbType.Int32, direction: ParameterDirection.Output);
 
             using var connection = _connectionFactory.CreateConnection();
-            await connection.ExecuteAsync("InsertConsulta", parameters, commandType: CommandType.StoredProcedure);
+            await connection.ExecuteAsync("InsertConsultation", parameters, commandType: CommandType.StoredProcedure);
 
             return parameters.Get<int>("p_idConsulta");
         }
 
-        public async Task UpdateAsync(int id, int idUsuario, ConsultaUpdateRequest consulta)
+        public async Task UpdateAsync(int id, int idUsuario, UpdateConsultationsDTO consulta)
         {
-            // Consulta inexistente (ou de outro usuário), data passada e conflito de horário são validados na procedure
             using var connection = _connectionFactory.CreateConnection();
-            await connection.ExecuteAsync("AtualizarConsultaPorID", new
+            await connection.ExecuteAsync("UpdateConsultationById", new
             {
                 p_idConsulta = id,
                 p_idUsuario = idUsuario,
                 p_dataConsulta = consulta.DataConsulta,
                 p_duracaoMinutos = consulta.DuracaoMinutos,
                 p_categoria = consulta.Categoria,
-                p_statusPagamento = consulta.StatusPagamento,
                 p_valorConsulta = consulta.ValorConsulta,
+                p_valorDesconto = consulta.ValorDesconto,
                 p_valorPago = consulta.ValorPago,
-                p_vencimento = consulta.Vencimento.Date
+                p_diaVencimento = consulta.DiaVencimento
             }, commandType: CommandType.StoredProcedure);
         }
 
         public async Task DeleteAsync(int id, int idUsuario)
         {
             using var connection = _connectionFactory.CreateConnection();
-            await connection.ExecuteAsync("DeleteConsulta",
+            await connection.ExecuteAsync("DeleteConsultation",
+                new { p_idConsulta = id, p_idUsuario = idUsuario }, commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<decimal> GetConsultationValue(int id, int idUsuario)
+        {
+            using var connection = _connectionFactory.CreateConnection();
+            return await connection.ExecuteScalarAsync<decimal>("GetConsultationValue",
                 new { p_idConsulta = id, p_idUsuario = idUsuario }, commandType: CommandType.StoredProcedure);
         }
     }

@@ -3,7 +3,9 @@ using System.Security.Claims;
 
 namespace ASoftwareVersaoFisioterapiaAPI.Services.Token
 {
-    // Lê os dados da sessão a partir do token já validado pelo JwtBearer
+    /// <summary>
+    ///  Lê os dados da sessão a partir do token já validado pelo JwtBearer
+    /// </summary>
     public static class ClaimsPrincipalExtensions
     {
         public static int IdUsuario(this ClaimsPrincipal user) =>
