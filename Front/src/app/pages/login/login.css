@@ -2,32 +2,40 @@
   background-color: #f0f4f7;
 }
 
+/*
+  Escala fluida entre:
+    - 15" (notebook)  ~ 1366px de largura  -> tamanho mínimo
+    - 46" (TV)        ~ 2560px de largura  -> tamanho máximo
+  clamp(MIN, VALOR_FLUIDO, MAX): entre essas larguras o valor cresce
+  proporcionalmente; fora delas fica travado no mínimo/máximo.
+*/
 .conteudo {
-  gap: 4rem;
+  gap: clamp(1.5rem, 5.36vw - 0.6rem, 8rem);      /* 4rem @1366px -> 8rem @2560px */
 }
 
 .imagem-wrapper {
-  width: min(22rem, 35vw);
+  width: clamp(20rem, 37.5vw, 60rem);             /* 32rem @1366px -> 60rem @2560px */
   display: flex;
   justify-content: center;
   align-items: center;
-}
-
-@media (max-width: 767.98px) {
-  .conteudo {
-    gap: 2rem;
-  }
-
-  .imagem-wrapper {
-    width: 60vw;
-  }
 }
 
 .divisor {
   align-self: stretch;
   width: 1px;
   background-color: rgba(0, 0, 0, 0.1);
-  margin: 0 9rem;
+  margin: 0 clamp(1rem, 4vw - 1.4rem, 5rem);      /* 2rem @1366px -> 5rem @2560px */
+}
+
+/* Celular/tablet: layout em coluna (mesmo breakpoint do flex-md-row do Bootstrap) */
+@media (max-width: 767.98px) {
+  .conteudo {
+    gap: 2rem;
+  }
+
+  .imagem-wrapper {
+    width: 80vw;
+  }
 }
 
 .imagem {
@@ -38,7 +46,8 @@
 }
 
 .login-card {
-  width: 22rem;
+  width: clamp(18rem, 10.5rem + 13.4vw, 32rem);   /* 22rem @1366px -> 32rem @2560px */
+  max-width: 90vw;
   border-radius: 15px;
   box-shadow: 0 8px 16px rgba(0, 0, 0, 0.2);
   background-color: #ffffff;

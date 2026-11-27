@@ -1,6 +1,6 @@
 <div class="pagina">
   <app-navbar />
-  <div class="container">
+  <div class="container-fluid conteudo-pagina">
     <h1 class="header">Pacientes</h1>
     <div class="cabecalho-pagina">
       <!-- Ferramenta de busca -->
@@ -10,12 +10,9 @@
           aria-label="Buscar paciente" [value]="busca()" (input)="busca.set($any($event.target).value)" />
       </div>
 
-      <div class="d-flex align-items-center gap-2">
+      <div class="d-flex align-items-center">
         <button type="button" class="btn GenericButton" (click)="abrirNovoPaciente()">
-          Adicionar Novo Paciente
-        </button>
-        <button type="button" class="btn GenericButton" routerLink="/financeiro">
-          Financeiro
+          Adicionar Nova Consulta
         </button>
       </div>
     </div>
@@ -37,7 +34,7 @@
         </tr>
       </thead>
 
-      <tbody>
+      <tbody (scroll)="fecharMenuStatus()">
         @for (paciente of pacientesFiltrados(); track paciente.idConsulta; let par = $even) {
         <tr [class]="par ? 'bg-light' : 'bg-white'">
           <td>{{ paciente.nome }}</td>
@@ -46,7 +43,23 @@
             {{ paciente.dataConsulta | date: 'dd/MM/yyyy' }} às
             {{ paciente.dataConsulta | date: 'HH:mm' }}
           </td>
-          <td>{{ paciente.statusPagamento }}</td>
+          <td>
+            <!-- Abre o flyout para trocar entre Adimplente e Inadimplente -->
+            @let status = opcaoStatus(paciente.statusPagamento);
+            <button type="button" class="btn btn-sm botao-status"
+              [class.aberto]="menuStatus()?.linha?.idConsulta === paciente.idConsulta"
+              [disabled]="salvandoStatus() === paciente.idPaciente"
+              aria-haspopup="menu" [attr.aria-expanded]="menuStatus()?.linha?.idConsulta === paciente.idConsulta"
+              (click)="abrirMenuStatus($event, paciente)">
+              @if (salvandoStatus() === paciente.idPaciente) {
+              <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+              } @else {
+              <i class="bi me-1" [class]="status.icone + ' ' + status.cor"></i>
+              }
+              {{ paciente.statusPagamento }}
+              <i class="bi bi-chevron-down ms-1 small"></i>
+            </button>
+          </td>
           <td>
             <button type="button" class="btn GenericButton me-2" (click)="handleDetalhesClick(paciente)">
               Detalhes
@@ -61,13 +74,103 @@
         </tr>
         }
       </tbody>
+      <!-- Rodapé fixo: fica fora da área que rola -->
+      <tfoot>
+        <tr>
+          <td colspan="5">
+            <button type="button" class="btn GenericButton" (click)="abrirAnaliseFinanceira()">
+              <i class="bi bi-graph-up me-1"></i> Análise Financeira
+            </button>
+          </td>
+        </tr>
+      </tfoot>
     </table>
 
-    <!-- Modal para Novo Paciente -->
+    <!-- Flyout da coluna Pagamento: fica fora da tabela (position: fixed) para não ser cortado pela rolagem -->
+    @if (menuStatus(); as menu) {
+    <ul class="dropdown-menu show shadow menu-status" role="menu" [style.top.px]="menu.top"
+      [style.left.px]="menu.left" (click)="$event.stopPropagation()">
+      <li><h6 class="dropdown-header">Situação do pagamento</h6></li>
+      @for (opcao of opcoesStatus; track opcao.valor) {
+      <li>
+        <button type="button" class="dropdown-item d-flex align-items-center gap-2" role="menuitem"
+          (click)="alterarStatus(menu.linha, opcao.valor)">
+          <i class="bi" [class]="opcao.icone + ' ' + opcao.cor"></i>
+          {{ opcao.valor }}
+          @if (menu.linha.statusPagamento === opcao.valor) {
+          <i class="bi bi-check2 ms-auto" aria-label="atual"></i>
+          }
+        </button>
+      </li>
+      }
+    </ul>
+    }
+
+    <!-- Modal de Análise Financeira -->
+    @if (showAnaliseFinanceira()) {
+    <app-modal titulo="Análise Financeira" tamanho="modal-xl" (fechar)="fecharAnaliseFinanceira()">
+      <!-- Buscador por período: só as consultas dentro dele são enviadas para FinancialAnalysis -->
+      <form class="d-flex flex-wrap gap-2 mb-3" (submit)="$event.preventDefault(); gerarGrafico()">
+        <div class="input-group busca">
+          <span class="input-group-text"><i class="bi bi-calendar-range"></i></span>
+          <input type="search" class="form-control" placeholder="dd/mm/aaaa - dd/mm/aaaa"
+            aria-label="Filtrar consultas por período" [value]="buscaPeriodo()"
+            (input)="buscaPeriodo.set($any($event.target).value)" />
+        </div>
+        <button type="submit" class="btn GenericButton" [disabled]="carregandoGrafico()">
+          <i class="bi bi-funnel me-1"></i> Filtrar
+        </button>
+      </form>
+
+      @if (erroPeriodo()) {
+      <div class="alert alert-danger d-flex align-items-center" role="alert">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i>
+        <span>{{ erroPeriodo() }}</span>
+      </div>
+      }
+
+      <h6 class="mb-2">Receita por consulta</h6>
+      @if (pontosReceita(); as pontos) {
+      @if (pontos.length) {
+      <app-grafico-receita [pontos]="pontos" />
+      } @else {
+      <p class="text-muted my-4 text-center">Nenhuma consulta encontrada no período informado.</p>
+      }
+      } @else {
+      <div class="d-flex justify-content-center my-4">
+        <span class="spinner-border" aria-label="Carregando gráfico"></span>
+      </div>
+      }
+      <ng-container rodape>
+        <button type="button" class="btn GenericButton" (click)="fecharAnaliseFinanceira()">
+          Fechar
+        </button>
+      </ng-container>
+    </app-modal>
+    }
+
+    <!-- Modal para Nova Consulta -->
     @if (showModalNovoPaciente()) {
-    <app-modal titulo="Novo Paciente" (fechar)="fecharNovoPaciente()">
+    <app-modal titulo="Nova Consulta" (fechar)="fecharNovoPaciente()">
       <ng-container [ngTemplateOutlet]="alertaErro" />
-      <app-paciente-form [paciente]="novoPaciente" />
+
+      <!-- Várias consultas do mesmo paciente: o modal não fecha e os dados do paciente são mantidos -->
+      <div class="form-check mb-3">
+        <input class="form-check-input" type="checkbox" id="variasConsultas" [checked]="variasConsultas()"
+          (change)="alternarVariasConsultas($any($event.target).checked)" />
+        <label class="form-check-label" for="variasConsultas">
+          Cadastrar várias consultas para este paciente
+        </label>
+      </div>
+
+      @if (sucessoNovaConsulta()) {
+      <div class="alert alert-success d-flex align-items-center" role="status">
+        <i class="bi bi-check-circle-fill me-2"></i>
+        <span>{{ sucessoNovaConsulta() }}</span>
+      </div>
+      }
+
+      <app-paciente-form [paciente]="novoPaciente" [cpfTravado]="variasConsultas() && consultasAdicionadas() > 0" />
       <ng-container rodape>
         <button type="button" class="btn GenericButton" (click)="fecharNovoPaciente()">
           Cancelar
@@ -80,7 +183,7 @@
 
     <!-- Modal de Edição -->
     @if (pacienteEditando(); as paciente) {
-    <app-modal titulo="Editar Paciente" (fechar)="fecharEdicao()">
+    <app-modal titulo="Editar Consulta" (fechar)="fecharEdicao()">
       <ng-container [ngTemplateOutlet]="alertaErro" />
       <app-paciente-form [paciente]="paciente" prefixo="edit-" [edicao]="true" />
       <ng-container rodape>
@@ -92,13 +195,16 @@
     </app-modal>
     }
 
-    <!-- Modal para Detalhes do Paciente -->
+    <!-- Modal para Detalhes da Consulta -->
     @if (pacienteDetalhes(); as detalhes) {
-    <app-modal titulo="Detalhes do Paciente" (fechar)="pacienteDetalhes.set(null)">
+    <app-modal titulo="Detalhes da Consulta" (fechar)="pacienteDetalhes.set(null)">
       <p><strong>Nome:</strong> {{ detalhes.nome }}</p>
       <p><strong>Telefone:</strong> {{ detalhes.telefone }}</p>
       <p><strong>CPF:</strong> {{ detalhes.cpf }}</p>
       <p><strong>CEP:</strong> {{ detalhes.cep || '-' }}</p>
+      <p><strong>Logradouro:</strong> {{ detalhes.logradouro || '-' }}</p>
+      <p><strong>Número:</strong> {{ detalhes.numero || '-' }}</p>
+      <p><strong>Bairro:</strong> {{ detalhes.bairro || '-' }}</p>
       <p>
         <strong>Data da Consulta:</strong>
         {{ detalhes.dataConsulta | date: 'dd/MM/yyyy' }} às
@@ -111,9 +217,10 @@
       </p>
       <p><strong>Valor da Consulta:</strong> {{ detalhes.valorConsulta | currency: 'BRL' }}</p>
       @if (detalhes.categoria) {
-      <p><strong>Valor do Desconto:</strong> {{ detalhes.valorDesconto | currency: 'BRL' }}</p>
+      <p><strong>Desconto:</strong> {{ detalhes.valorDesconto }}%</p>
       }
-      <p><strong>Valor Pago:</strong> {{ detalhes.valorPago | currency: 'BRL' }}</p>
+      <p><strong>Valor Final da Consulta:</strong> {{ detalhes.valorFinalConsulta | currency: 'BRL' }}</p>
+      <p><strong>Custo por Consulta:</strong> {{ detalhes.custoConsulta | currency: 'BRL' }}</p>
       <p><strong>Vencimento:</strong> todo dia {{ detalhes.diaVencimento }}</p>
       <p>
         <strong>Situação do Pagamento:</strong>

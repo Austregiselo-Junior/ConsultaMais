@@ -46,7 +46,6 @@ export class AuthService {
     telefone: string;
     email: string;
     senha: string;
-    valorConsulta: number;
   }): Observable<unknown> {
     return this.http.post(`${API_URL}/Usuario`, dados);
   }

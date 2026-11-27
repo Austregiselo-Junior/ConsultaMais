@@ -16,6 +16,10 @@ namespace ASoftwareVersaoFisioterapiaAPI.Repositories
             _connectionFactory = connectionFactory;
         }
 
+        /// <summary>Campos opcionais em branco são gravados como null no banco.</summary>
+        private static string? NullSeVazio(string? valor) =>
+            string.IsNullOrWhiteSpace(valor) ? null : valor.Trim();
+
         public async Task<IEnumerable<GetAllConsultationTableDetailsDTO>> GetAllConsultationDetail(int idUsuario)
         {
             using var connection = _connectionFactory.CreateConnection();
@@ -30,41 +34,58 @@ namespace ASoftwareVersaoFisioterapiaAPI.Repositories
                 new { p_idUsuario = idUsuario }, commandType: CommandType.StoredProcedure);
         }
 
-        public async Task<int> InsertConsultation(CreateConsultationsDTO consulta, int idUsuario)
+        public async Task<(int IdPaciente, int IdConsulta)> InsertConsultation(CreateConsultationsDTO consulta, int idUsuario)
         {
+            // A procedure cria o paciente (InsertPatient) e a consulta na mesma transação
             var parameters = new DynamicParameters(new
             {
+                p_nome = consulta.Nome,
+                p_telefone = consulta.Telefone,
+                p_cpf = consulta.Cpf,
+                p_cep = NullSeVazio(consulta.Cep),
+                p_logradouro = NullSeVazio(consulta.Logradouro),
+                p_numero = NullSeVazio(consulta.Numero),
+                p_bairro = NullSeVazio(consulta.Bairro),
+                p_statusPagamento = consulta.StatusPagamento,
                 p_dataConsulta = consulta.DataConsulta,
                 p_duracaoMinutos = consulta.DuracaoMinutos,
                 p_categoria = consulta.Categoria,
                 p_valorConsulta = consulta.ValorConsulta,
                 p_valorDesconto = consulta.ValorDesconto,
-                p_valorPago = consulta.ValorPago,
+                p_custoConsulta = consulta.CustoConsulta,
                 p_diaVencimento = consulta.DiaVencimento,
-                p_fkidUsuario = idUsuario,
-                p_fkidPaciente = consulta.FkIdPaciente
+                p_fkidUsuario = idUsuario
             });
+            parameters.Add("p_idPaciente", dbType: DbType.Int32, direction: ParameterDirection.Output);
             parameters.Add("p_idConsulta", dbType: DbType.Int32, direction: ParameterDirection.Output);
 
             using var connection = _connectionFactory.CreateConnection();
             await connection.ExecuteAsync("InsertConsultation", parameters, commandType: CommandType.StoredProcedure);
 
-            return parameters.Get<int>("p_idConsulta");
+            return (parameters.Get<int>("p_idPaciente"), parameters.Get<int>("p_idConsulta"));
         }
 
         public async Task UpdateAsync(int id, int idUsuario, UpdateConsultationsDTO consulta)
         {
+            // A procedure atualiza o paciente (UpdatePatient) e a consulta na mesma transação
             using var connection = _connectionFactory.CreateConnection();
             await connection.ExecuteAsync("UpdateConsultationById", new
             {
                 p_idConsulta = id,
                 p_idUsuario = idUsuario,
+                p_nome = consulta.Nome,
+                p_telefone = consulta.Telefone,
+                p_cep = NullSeVazio(consulta.Cep),
+                p_logradouro = NullSeVazio(consulta.Logradouro),
+                p_numero = NullSeVazio(consulta.Numero),
+                p_bairro = NullSeVazio(consulta.Bairro),
+                p_statusPagamento = consulta.StatusPagamento,
                 p_dataConsulta = consulta.DataConsulta,
                 p_duracaoMinutos = consulta.DuracaoMinutos,
                 p_categoria = consulta.Categoria,
                 p_valorConsulta = consulta.ValorConsulta,
                 p_valorDesconto = consulta.ValorDesconto,
-                p_valorPago = consulta.ValorPago,
+                p_custoConsulta = consulta.CustoConsulta,
                 p_diaVencimento = consulta.DiaVencimento
             }, commandType: CommandType.StoredProcedure);
         }
@@ -78,9 +99,25 @@ namespace ASoftwareVersaoFisioterapiaAPI.Repositories
 
         public async Task<decimal> GetConsultationValue(int id, int idUsuario)
         {
+            var parameters = new DynamicParameters(new { p_idConsulta = id, p_idUsuario = idUsuario });
+            parameters.Add("p_valorFinalConsulta", dbType: DbType.Decimal, direction: ParameterDirection.Output,
+                precision: 10, scale: 2);
+
             using var connection = _connectionFactory.CreateConnection();
-            return await connection.ExecuteScalarAsync<decimal>("GetConsultationValue",
-                new { p_idConsulta = id, p_idUsuario = idUsuario }, commandType: CommandType.StoredProcedure);
+            await connection.ExecuteAsync("GetConsultationFinalValue", parameters, commandType: CommandType.StoredProcedure);
+
+            return parameters.Get<decimal>("p_valorFinalConsulta");
+        }
+
+        public async Task<IEnumerable<ConsultationFinancialDataDTO>> GetConsultationsByPeriod(int idUsuario, DateOnly? inicio, DateOnly? fim)
+        {
+            using var connection = _connectionFactory.CreateConnection();
+            return await connection.QueryAsync<ConsultationFinancialDataDTO>("GetConsultationsByPeriod", new
+            {
+                p_idUsuario = idUsuario,
+                p_inicio = inicio?.ToDateTime(TimeOnly.MinValue),
+                p_fim = fim?.ToDateTime(TimeOnly.MinValue)
+            }, commandType: CommandType.StoredProcedure);
         }
     }
 }

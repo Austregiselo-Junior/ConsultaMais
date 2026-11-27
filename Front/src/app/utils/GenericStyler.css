@@ -1,12 +1,38 @@
+/* Página ocupa exatamente a altura da tela: navbar em cima, footer embaixo
+   e o conteúdo preenche o espaço entre os dois. */
 .pagina {
-  padding-bottom: 180px;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+.pagina > app-navbar,
+.pagina > app-footer {
+  flex-shrink: 0;
+}
+
+/* Conteúdo entre as barras: estica para ocupar o espaço livre.
+   padding-bottom = distância fixa até o footer (mesma do topo, ver .header). */
+.pagina > .conteudo-pagina {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 50px;
+  overflow-y: auto; /* telas muito baixas: rola o conteúdo em vez de cortar */
+}
+
+/* Margem lateral do conteúdo: cresce com a largura da tela.
+   mínimo 1.5rem (24px) | 6vw = 6% da largura | máximo 10rem (160px) */
+.conteudo-pagina {
+  padding-left: clamp(1.5rem, 20vw, 10rem);
+  padding-right: clamp(1.5rem, 20vw, 10rem);
 }
 
 .header {
   display: flex;
   justify-content: center;
-  margin-bottom: 25px;
-  margin-top: 10px;
+  margin-bottom: 20px;
 }
 
 /* Linha com a busca à esquerda e os botões à direita */
@@ -20,7 +46,7 @@
 }
 
 .busca {
-  max-width: 22rem;
+  max-width: 23rem;
 }
 
 .GenericButton {
@@ -73,19 +99,28 @@
   background-color: #212529; /* preenche o espaço da barra ao lado do cabeçalho */
 }
 
-/* Scroll apenas quando houver mais de 5 linhas (existe uma 6ª linha).
-   scrollbar-gutter reserva o espaço da barra no thead e no tbody, mantendo as colunas alinhadas. */
-.GenericTable:has(tbody tr:nth-child(6)) thead,
-.GenericTable:has(tbody tr:nth-child(6)) tbody {
+/* scrollbar-gutter reserva o espaço da barra no thead e no tbody, mantendo as colunas alinhadas. */
+.GenericTable thead,
+.GenericTable tbody {
   scrollbar-gutter: stable;
 }
 
-.GenericTable:has(tbody tr:nth-child(6)) thead {
+.GenericTable thead {
   overflow-y: hidden;
 }
 
-.GenericTable:has(tbody tr:nth-child(6)) tbody {
-  max-height: 280px;
+/* Dentro de .pagina a tabela estica até o padding-bottom do conteúdo:
+   thead e tfoot ficam fixos e o tbody ocupa (e rola) o espaço que sobra. */
+.pagina .GenericTable {
+  flex: 1;
+  min-height: 15rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.GenericTable tbody {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
 }
 
@@ -116,4 +151,36 @@
 /* Evita linha dupla no rodapé da tabela */
 .GenericTable tbody tr:last-child td {
   border-bottom: 0;
+}
+
+/* Rodapé fixo: bloco separado do tbody, então não rola junto com as linhas */
+.GenericTable tfoot {
+  display: block;
+  border-top: 1px solid #dee2e6;
+}
+
+/* A largura da coluna de ações (td:last-child) não vale para a célula única do rodapé */
+.GenericTable tfoot td {
+  width: auto;
+  border-bottom: 0;
+}
+
+/* Coluna Pagamento: botão que abre o flyout de situação do pagamento */
+.botao-status {
+  border: 1px solid #dee2e6;
+  background-color: #ffffff;
+  min-width: 9.5rem;
+}
+
+.botao-status:hover,
+.botao-status.aberto {
+  border-color: #196a99;
+  background-color: #f0f6fa;
+}
+
+/* Flyout: position fixed (coordenadas calculadas no componente) para não ser cortado pela rolagem do tbody */
+.menu-status {
+  position: fixed;
+  z-index: 1060;
+  min-width: 12rem;
 }

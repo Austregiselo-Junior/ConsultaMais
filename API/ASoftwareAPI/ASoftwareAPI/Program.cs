@@ -3,10 +3,12 @@ using ASoftwareVersaoFisioterapiaAPI.HandlerExceptions;
 using ASoftwareVersaoFisioterapiaAPI.Repositories;
 using ASoftwareVersaoFisioterapiaAPI.Repositories.Interfaces;
 using ASoftwareVersaoFisioterapiaAPI.Services.Email;
+using ASoftwareVersaoFisioterapiaAPI.Services.FinancialAnalysis;
 using ASoftwareVersaoFisioterapiaAPI.Services.Interfaces;
 using ASoftwareVersaoFisioterapiaAPI.Services.Senha;
 using ASoftwareVersaoFisioterapiaAPI.Services.SqlInjection;
 using ASoftwareVersaoFisioterapiaAPI.Services.Token;
+using ASoftwareVersaoFisioterapiaAPI.Services.ViaCep;
 using Dapper;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
@@ -98,6 +100,14 @@ builder.Services.AddTransient<IEmailService, EmailService>();
 builder.Services.AddTransient<ISqlInjectionService, SqlInjectionService>();
 builder.Services.AddSingleton<ITokenService, TokenService>();
 builder.Services.AddSingleton<ISenhaService, SenhaService>();
+builder.Services.AddSingleton<IFinancialAnalysis, FinancialAnalysis>();
+
+// Cliente HTTP do ViaCEP: o AddHttpClient reaproveita as conexões e injeta o HttpClient já configurado no ViaCepService
+builder.Services.AddHttpClient<IViaCepService, ViaCepService>(client =>
+{
+    client.BaseAddress = new Uri("https://viacep.com.br/");
+    client.Timeout = TimeSpan.FromSeconds(5);
+});
 
 // Converte os erros das procedures (SIGNAL) em respostas HTTP
 builder.Services.AddExceptionHandler<MySqlExceptionHandler>();

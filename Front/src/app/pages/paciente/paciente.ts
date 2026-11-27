@@ -1,13 +1,19 @@
 import { CurrencyPipe, DatePipe, NgTemplateOutlet } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { Observable, catchError, forkJoin, map, of, switchMap, throwError } from 'rxjs';
+import { Observable, map } from 'rxjs';
 
 import { Footer } from '../../components/footer/footer';
 import { Modal } from '../../components/modal/modal';
 import { Navbar } from '../../components/navbar/navbar';
 import { PacienteForm } from '../../components/paciente-form/paciente-form';
-import { PacienteComConsulta, PacienteLinha } from '../../models/paciente';
+import { GraficoReceita } from '../../components/grafico-receita/grafico-receita';
+import {
+  PacienteComConsulta,
+  PacienteLinha,
+  PontoReceita,
+  StatusPagamento,
+} from '../../models/paciente';
 import { ConsultaService } from '../../services/consulta.service';
 import { PacienteService } from '../../services/paciente.service';
 import { formatarCpf } from '../../utils/formatar-cpf';
@@ -18,15 +24,39 @@ const pacienteVazio = (): PacienteComConsulta => ({
   telefone: '',
   cpf: '',
   cep: '',
+  logradouro: '',
+  numero: '',
+  bairro: '',
   dataConsulta: '',
   duracaoMinutos: 50,
   categoria: false,
-  statusPagamento: 'Regular',
+  statusPagamento: 'Adimplente',
   valorConsulta: 0,
   valorDesconto: 0,
-  valorPago: 0,
+  custoConsulta: null,
   diaVencimento: 10,
 });
+
+/** Vazio = string em branco, null/undefined ou número inválido (input number apagado). */
+const vazio = (valor: unknown): boolean =>
+  valor === null || valor === undefined || (typeof valor === 'string' && valor.trim() === '') ||
+  (typeof valor === 'number' && isNaN(valor));
+
+/** Rótulos dos campos obrigatórios que não foram preenchidos (mesmos rótulos do formulário). */
+const camposFaltando = (p: PacienteComConsulta): string[] => {
+  const obrigatorios: [string, unknown][] = [
+    ['Nome do Paciente', p.nome],
+    ['Telefone para Contato', p.telefone],
+    ['CPF', p.cpf],
+    ['Data e Hora da Consulta', p.dataConsulta],
+    ['Duração (minutos)', p.duracaoMinutos],
+    ['Valor da Consulta', p.valorConsulta],
+    ['Custo por Consulta', p.custoConsulta],
+    ['Dia do Vencimento', p.diaVencimento],
+  ];
+  if (p.categoria) obrigatorios.push(['Desconto (%)', p.valorDesconto]);
+  return obrigatorios.filter(([, valor]) => vazio(valor)).map(([rotulo]) => rotulo);
+};
 
 /** Minúsculas e sem acentos, para a busca ignorar "Antônio" x "antonio". */
 const normalizar = (texto: string): string =>
@@ -40,11 +70,67 @@ const formatarData = (data: string): string => {
   return `${dois(d.getDate())}/${dois(d.getMonth() + 1)}/${d.getFullYear()}`;
 };
 
+/** Opções do flyout da coluna Pagamento (ícone do Bootstrap Icons + cor). */
+const OPCOES_STATUS: { valor: StatusPagamento; icone: string; cor: string }[] = [
+  { valor: 'Adimplente', icone: 'bi-check-circle-fill', cor: 'text-success' },
+  { valor: 'Inadimplente', icone: 'bi-exclamation-triangle-fill', cor: 'text-danger' },
+];
+
+/** Flyout aberto: linha clicada e posição na tela (fixed, para não ser cortado pela rolagem da tabela). */
+interface MenuStatus {
+  linha: PacienteLinha;
+  top: number;
+  left: number;
+}
+
+/** Data no formato dd/MM/yyyy (ou dd/MM/yy); null se for inválida. */
+const lerData = (texto: string): Date | null => {
+  const partes = texto.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);
+  if (!partes) return null;
+  const [, dia, mes, ano] = partes.map(Number);
+  const anoCompleto = ano < 100 ? 2000 + ano : ano;
+  const data = new Date(anoCompleto, mes - 1, dia);
+  // Rejeita datas que o JS "corrige", como 31/02 virando 03/03
+  return data.getDate() === dia && data.getMonth() === mes - 1 ? data : null;
+};
+
+/**
+ * Lê o filtro de datas da Análise Financeira: "01/12/2026 - 30/12/2026" ou uma única data.
+ * Devolve as datas em yyyy-MM-dd (formato que a API espera). Vazio = sem filtro (null). Inválido = mensagem de erro.
+ */
+const lerPeriodo = (texto: string): { inicio: string; fim: string } | null | string => {
+  const valor = texto.trim();
+  if (!valor) return null;
+
+  // Separador entre as datas: "-", "–", " a " ou " até " (as datas usam "/", então o hífen não conflita)
+  const [textoInicio, textoFim = textoInicio, ...resto] = valor.split(/\s*[-–]\s*|\s+(?:a|até)\s+/i);
+  const inicio = lerData(textoInicio);
+  const fim = lerData(textoFim);
+  if (resto.length || !inicio || !fim) {
+    return 'Período inválido. Use o formato dd/mm/aaaa - dd/mm/aaaa (ex.: 01/12/2026 - 30/12/2026).';
+  }
+  if (inicio > fim) return 'A data inicial deve ser anterior ou igual à data final.';
+
+  // A procedure já considera o dia final inteiro
+  return { inicio: paraIso(inicio), fim: paraIso(fim) };
+};
+
+/** Date local → yyyy-MM-dd (sem toISOString, que converteria para UTC e poderia mudar o dia). */
+const paraIso = (d: Date): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 @Component({
   selector: 'app-paciente',
-  imports: [DatePipe, CurrencyPipe, NgTemplateOutlet, RouterLink, Navbar, Footer, Modal, PacienteForm],
+  imports: [DatePipe, CurrencyPipe, NgTemplateOutlet, Navbar, Footer, Modal, PacienteForm, GraficoReceita],
   templateUrl: './paciente.html',
   styleUrl: '../../utils/GenericStyler.css',
+  // Fecha o flyout de pagamento ao clicar fora, apertar Esc, rolar ou redimensionar a janela
+  host: {
+    '(document:click)': 'fecharMenuStatus()',
+    '(document:keydown.escape)': 'fecharMenuStatus()',
+    '(window:resize)': 'fecharMenuStatus()',
+    '(window:scroll)': 'fecharMenuStatus()',
+  },
 })
 export class PacientePage implements OnInit {
   private readonly pacienteService = inject(PacienteService);
@@ -67,16 +153,33 @@ export class PacientePage implements OnInit {
   protected readonly showModalNovoPaciente = signal(false);
   protected readonly pacienteEditando = signal<PacienteComConsulta | null>(null);
   protected readonly pacienteDetalhes = signal<PacienteComConsulta | null>(null);
+  // Análise Financeira: modal aberto, filtro de datas e pontos do gráfico
+  protected readonly showAnaliseFinanceira = signal(false);
+  protected readonly buscaPeriodo = signal('');
+  protected readonly erroPeriodo = signal<string | null>(null);
+  protected readonly pontosReceita = signal<PontoReceita[] | null>(null);
+  protected readonly carregandoGrafico = signal(false);
   protected novoPaciente = pacienteVazio();
+  // Checkbox "várias consultas do mesmo paciente": após adicionar, o modal continua aberto
+  // com os dados do paciente preenchidos e só os campos da consulta são limpos
+  protected readonly variasConsultas = signal(false);
+  // Quantas consultas já foram adicionadas para o paciente atual (> 0 trava o CPF)
+  protected readonly consultasAdicionadas = signal(0);
+  protected readonly sucessoNovaConsulta = signal<string | null>(null);
   // Mensagem da API exibida no alerta (dentro do modal aberto ou no topo da página)
   protected readonly erro = signal<string | null>(null);
+  // Flyout da coluna Pagamento
+  protected readonly opcoesStatus = OPCOES_STATUS;
+  protected readonly menuStatus = signal<MenuStatus | null>(null);
+  // Paciente cujo status está sendo gravado (desabilita o botão enquanto isso)
+  protected readonly salvandoStatus = signal<number | null>(null);
 
   ngOnInit(): void {
     this.fetchPacientes();
   }
 
   protected fetchPacientes(): void {
-    this.pacienteService.listar().subscribe({
+    this.consultaService.listarTabela().subscribe({
       next: (pacientes) => this.pacientes.set(pacientes),
       error: (err) => {
         console.error('Erro ao buscar pacientes:', err.message);
@@ -93,6 +196,59 @@ export class PacientePage implements OnInit {
   protected fecharNovoPaciente(): void {
     this.erro.set(null);
     this.showModalNovoPaciente.set(false);
+    // Se já adicionou consultas no modo "mesmo paciente", o próximo cadastro começa do zero
+    if (this.consultasAdicionadas() > 0) this.novoPaciente = pacienteVazio();
+    this.consultasAdicionadas.set(0);
+    this.sucessoNovaConsulta.set(null);
+  }
+
+  /** Liga/desliga o modo "várias consultas do mesmo paciente". Ao desligar, o CPF volta a ser editável. */
+  protected alternarVariasConsultas(ativo: boolean): void {
+    this.variasConsultas.set(ativo);
+    if (!ativo) {
+      this.consultasAdicionadas.set(0);
+      this.sucessoNovaConsulta.set(null);
+    }
+  }
+
+  /** Abre o modal já com o gráfico de todas as consultas (sem filtro de período). */
+  protected abrirAnaliseFinanceira(): void {
+    this.erro.set(null);
+    this.showAnaliseFinanceira.set(true);
+    this.gerarGrafico();
+  }
+
+  protected fecharAnaliseFinanceira(): void {
+    this.showAnaliseFinanceira.set(false);
+    this.buscaPeriodo.set('');
+    this.erroPeriodo.set(null);
+    this.pontosReceita.set(null);
+  }
+
+  /**
+   * Envia só o período para POST /Consulta/FinancialAnalysis. A API busca no banco as consultas
+   * do usuário nesse intervalo (em ordem cronológica) e devolve a receita de cada uma.
+   */
+  protected gerarGrafico(): void {
+    const periodo = lerPeriodo(this.buscaPeriodo());
+    if (typeof periodo === 'string') {
+      this.erroPeriodo.set(periodo);
+      return;
+    }
+    this.erroPeriodo.set(null);
+
+    this.carregandoGrafico.set(true);
+    this.consultaService.analiseFinanceira(periodo?.inicio ?? null, periodo?.fim ?? null).subscribe({
+      next: (pontos) => {
+        this.pontosReceita.set(pontos);
+        this.carregandoGrafico.set(false);
+      },
+      error: (err) => {
+        console.error('Erro ao gerar o gráfico:', err);
+        this.erroPeriodo.set(mensagemDeErro(err));
+        this.carregandoGrafico.set(false);
+      },
+    });
   }
 
   protected fecharEdicao(): void {
@@ -102,42 +258,48 @@ export class PacientePage implements OnInit {
 
   protected limparNovoPaciente(): void {
     this.novoPaciente = pacienteVazio();
+    this.consultasAdicionadas.set(0);
+    this.sucessoNovaConsulta.set(null);
   }
 
   protected handleAddPaciente(): void {
     const dados = this.novoPaciente;
     this.erro.set(null);
+    this.sucessoNovaConsulta.set(null);
+    if (!this.validarObrigatorios(dados)) return;
 
-    // A API separa paciente e consulta: cria o paciente e usa o id retornado na consulta.
+    // Uma única chamada (POST /Consulta): a procedure InsertConsultation cria o paciente (ou reaproveita
+    // o já cadastrado com o mesmo CPF) e a consulta na mesma transação.
     // O usuário dono dos dois registros vem do token da sessão.
-    this.pacienteService
-      .adicionar(dados)
-      .pipe(
-        switchMap((paciente) =>
-          this.consultaService.adicionar({ ...dados, fkIdPaciente: paciente.idPaciente }).pipe(
-            // Consulta recusada (data passada, conflito de horário...): remove o paciente recém-criado
-            // para que a nova tentativa não esbarre em "CPF já cadastrado", e repassa o erro original
-            catchError((err) =>
-              this.pacienteService.remover(paciente.idPaciente!).pipe(
-                catchError(() => of(null)),
-                switchMap(() => throwError(() => err)),
-              ),
-            ),
-          ),
-        ),
-      )
-      .subscribe({
-        next: (resposta) => {
-          console.log('Paciente adicionado:', resposta);
+    this.consultaService.adicionar(dados).subscribe({
+      next: (resposta) => {
+        console.log('Consulta adicionada:', resposta);
+        this.fetchPacientes();
+
+        if (!this.variasConsultas()) {
           this.showModalNovoPaciente.set(false);
           this.novoPaciente = pacienteVazio();
-          this.fetchPacientes();
-        },
-        error: (err) => {
-          console.error('Erro ao adicionar paciente:', err);
-          this.erro.set(mensagemDeErro(err));
-        },
-      });
+          return;
+        }
+
+        // Mesmo paciente: mantém o modal aberto e todos os campos preenchidos, limpando só a data e hora
+        const nome = dados.nome;
+        this.novoPaciente = { ...dados, dataConsulta: '' };
+        this.consultasAdicionadas.update((n) => n + 1);
+        const quando = new Date(dados.dataConsulta).toLocaleString('pt-BR', {
+          dateStyle: 'short',
+          timeStyle: 'short',
+        });
+        this.sucessoNovaConsulta.set(
+          `Consulta de ${quando} adicionada (${this.consultasAdicionadas()} para ${nome}). ` +
+            'Informe a data e hora da próxima consulta.',
+        );
+      },
+      error: (err) => {
+        console.error('Erro ao adicionar paciente:', err);
+        this.erro.set(mensagemDeErro(err));
+      },
+    });
   }
 
   protected handleDetalhesClick(linha: PacienteLinha): void {
@@ -171,11 +333,11 @@ export class PacientePage implements OnInit {
     const paciente = this.pacienteEditando();
     if (!paciente?.idPaciente || !paciente.idConsulta) return;
     this.erro.set(null);
+    if (!this.validarObrigatorios(paciente)) return;
 
-    forkJoin([
-      this.pacienteService.atualizar(paciente.idPaciente, paciente),
-      this.consultaService.atualizar(paciente.idConsulta, paciente),
-    ]).subscribe({
+    // Uma única chamada (PUT /Consulta/{id}): a procedure UpdateConsultationById atualiza o paciente
+    // e a consulta na mesma transação. Se a consulta for recusada, o paciente também não é alterado.
+    this.consultaService.atualizar(paciente.idConsulta, paciente).subscribe({
       next: (resposta) => {
         console.log('Paciente atualizado:', resposta);
         this.pacienteEditando.set(null);
@@ -191,26 +353,88 @@ export class PacientePage implements OnInit {
   protected handleDeletePaciente(linha: PacienteLinha): void {
     this.erro.set(null);
 
-    // A trigger da API remove as consultas do paciente
-    this.pacienteService.remover(linha.idPaciente).subscribe({
+    // Cada linha é uma consulta: exclui só ela (o paciente pode ter outras consultas)
+    this.consultaService.remover(linha.idConsulta).subscribe({
       next: () => {
-        console.log('Paciente excluído:', linha.idPaciente);
+        console.log('Consulta excluída:', linha.idConsulta);
         this.fetchPacientes();
       },
       error: (err) => {
-        console.error('Erro ao excluir paciente:', err);
+        console.error('Erro ao excluir consulta:', err);
         this.erro.set(mensagemDeErro(err));
       },
     });
   }
 
-  /** Junta a linha da tabela com os dados da consulta correspondente. */
+  /** Ícone e cor de um status, usados no botão da coluna e no flyout. */
+  protected opcaoStatus(status: StatusPagamento) {
+    return OPCOES_STATUS.find((o) => o.valor === status) ?? OPCOES_STATUS[0];
+  }
+
+  /** Abre o flyout logo abaixo do botão clicado (ou fecha, se já estiver aberto nessa linha). */
+  protected abrirMenuStatus(evento: MouseEvent, linha: PacienteLinha): void {
+    evento.stopPropagation(); // não deixa o document:click fechar o menu na mesma hora
+    if (this.menuStatus()?.linha.idConsulta === linha.idConsulta) {
+      this.fecharMenuStatus();
+      return;
+    }
+    const botao = (evento.currentTarget as HTMLElement).getBoundingClientRect();
+    this.menuStatus.set({ linha, top: botao.bottom + 4, left: botao.left });
+  }
+
+  protected fecharMenuStatus(): void {
+    if (this.menuStatus()) this.menuStatus.set(null);
+  }
+
+  /** Grava a nova situação (PATCH /Paciente/{id}/StatusPagamento) e mostra o valor devolvido pelo banco. */
+  protected alterarStatus(linha: PacienteLinha, status: StatusPagamento): void {
+    this.fecharMenuStatus();
+    if (linha.statusPagamento === status) return;
+    this.erro.set(null);
+    this.salvandoStatus.set(linha.idPaciente);
+
+    this.pacienteService.alterarStatusPagamento(linha.idPaciente, status === 'Adimplente').subscribe({
+      next: ({ statusPagamento }) => {
+        // O status é do paciente: atualiza todas as linhas (consultas) dele
+        this.pacientes.update((lista) =>
+          lista.map((p) => (p.idPaciente === linha.idPaciente ? { ...p, statusPagamento } : p)),
+        );
+        this.salvandoStatus.set(null);
+      },
+      error: (err) => {
+        console.error('Erro ao alterar a situação do pagamento:', err);
+        this.erro.set(mensagemDeErro(err));
+        this.salvandoStatus.set(null);
+      },
+    });
+  }
+
+  /** Mostra no alerta do modal quais campos obrigatórios faltam; true = tudo preenchido. */
+  private validarObrigatorios(dados: PacienteComConsulta): boolean {
+    const faltando = camposFaltando(dados);
+    if (faltando.length) {
+      this.erro.set(`Preencha os campos obrigatórios: ${faltando.join(', ')}.`);
+      return false;
+    }
+    return true;
+  }
+
+  /** Busca em GET /Consulta os dados completos (paciente + consulta) da linha clicada. */
   private carregarCompleto(linha: PacienteLinha): Observable<PacienteComConsulta> {
-    // O CEP vem do cadastro do paciente; os demais dados, da consulta
-    return forkJoin([this.consultaService.listar(), this.pacienteService.obter(linha.idPaciente)]).pipe(
-      map(([consultas, paciente]) => {
+    return this.consultaService.listarDetalhes().pipe(
+      map((consultas) => {
         const consulta = consultas.find((c) => c.idConsulta === linha.idConsulta);
-        return { ...pacienteVazio(), ...consulta, ...linha, cep: paciente.cep ?? '' };
+        if (!consulta) {
+          throw new HttpErrorResponse({ status: 404, error: { message: 'Consulta não encontrada.' } });
+        }
+        return {
+          ...pacienteVazio(),
+          ...consulta,
+          cep: consulta.cep ?? '',
+          logradouro: consulta.logradouro ?? '',
+          numero: consulta.numero ?? '',
+          bairro: consulta.bairro ?? '',
+        };
       }),
     );
   }

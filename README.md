@@ -86,29 +86,34 @@ O **ASoftware** é um sistema web para fisioterapeutas gerenciarem seus **pacien
 
 ### Pacientes
 
-- Cadastro, listagem, edição, consulta por id e exclusão.
+- Cadastrado junto com a primeira consulta, numa única requisição (`POST /Consulta`): se a consulta for recusada, o paciente também não é gravado.
+- Edição, alteração da situação de pagamento e exclusão.
+- Endereço pelo CEP: ao digitar o CEP, a API consulta o [ViaCEP](https://viacep.com.br/) e preenche logradouro e bairro (campos só leitura); o número é digitado pelo usuário. Os três são gravados no paciente.
 - Cada usuário vê e altera apenas os próprios pacientes.
 - Ao excluir um paciente, suas consultas são removidas automaticamente.
 
 ### Consultas
 
-- Agendamento, reagendamento, listagem e exclusão.
-- Bloqueio de agendamento em data passada.
+- Agendamento (com o cadastro do paciente), reagendamento, listagem e exclusão.
+- Bloqueio de reagendamento em data passada.
 - Detecção de conflito de horário com base na duração da consulta.
-- Controle financeiro: categoria (com/sem desconto), situação do paciente (`Regular` / `Inadimplente`), valor da consulta, valor do desconto, valor pago e dia do vencimento (1 a 30).
-- Lista de próximas consultas e contagem de consultas por paciente.
+- Controle financeiro: categoria (com/sem desconto), situação do paciente (`Adimplente` / `Inadimplente`, padrão `Adimplente`), alterável direto na tabela por um menu suspenso na coluna Pagamento, valor da consulta, desconto em porcentagem (0 a 100), custo por consulta, valor final da consulta e dia do vencimento (1 a 30).
+- O valor final é calculado pelo banco: `valorConsulta * (1 - valorDesconto/100)` quando há desconto, ou `valorConsulta` quando não há.
+- Análise financeira com total de consultas, valor bruto, total de descontos, valor final e pacientes inadimplentes.
 
 ## Banco de dados
 
 O script [DB/ScriptConsultaMais.sql](DB/ScriptConsultaMais.sql) cria o banco **`ConsultaMais`** do zero (as tabelas existentes são apagadas e recriadas).
+
+Para um banco já existente, sem apagar os dados, [DB/Migracao_EnderecoPaciente.sql](DB/Migracao_EnderecoPaciente.sql) adiciona as colunas de endereço do paciente (depois, rode de novo as procedures alteradas, conforme o comentário do arquivo).
 
 ### Tabelas
 
 | Tabela | Descrição |
 | --- | --- |
 | `usuario` | Profissionais do sistema. Senha armazenada como hash PBKDF2 com salt, gerado pela API; guarda também o código de recuperação de senha, sua validade e as tentativas. |
-| `paciente` | Pacientes, vinculados a um usuário (`fk_idUsuario`). CPF único. |
-| `consulta` | Consultas com data, duração, dados de pagamento e vínculo com usuário e paciente. |
+| `paciente` | Pacientes, vinculados a um usuário (`fk_idUsuario`). CPF único. Endereço opcional: `cep`, `logradouro`, `numero` e `bairro`. |
+| `consulta` | Consultas com data, duração, dados financeiros (valor, desconto %, custo e valor final) e vínculo com usuário e paciente. |
 | `sessao` | Uma linha por token JWT emitido (`jti`), com expiração e indicador de revogação. |
 | `logger` | Log de auditoria (logins, falhas de login, exclusões, trocas de senha etc.). |
 
@@ -117,8 +122,12 @@ O script [DB/ScriptConsultaMais.sql](DB/ScriptConsultaMais.sql) cria o banco **`
 | Grupo | Procedures |
 | --- | --- |
 | Usuário | `InsertUser`, `UpdateUser`, `GetUserById`, `DeleteUser`, `GetPatientCountByUser` |
-| Paciente | `InsertPatient`, `UpdatePatient`, `GetAllPatientByUser`, `GetPatientById`, `DeletePatient`, `GetConsultationsByPatient`, `GetAllConsultationsTable` |
-| Consulta | `InsertConsultation`, `UpdateConsultationById`, `GetAllConsultationDetail`, `DeleteConsultation` |
+| Paciente | `InsertPatient` (chamada por `InsertConsultation`), `UpdatePatient` (chamada por `UpdateConsultationById`), `SetPatientPaymentStatus`, `DeletePatient` |
+| Consulta | `InsertConsultation`, `UpdateConsultationById`, `DeleteConsultation`, `GetAllConsultationsTable`, `GetAllConsultationDetail`, `GetConsultationFinalValue` |
+
+`InsertConsultation` recebe os dados do paciente e da consulta e, numa única transação, verifica conflito de horário, chama `InsertPatient`, insere a consulta e calcula o valor final (`GetConsultationFinalValue`). Se qualquer etapa falhar (CPF já cadastrado, conflito de horário etc.), a transação é desfeita e o erro original é repassado à API.
+
+`UpdateConsultationById` segue o mesmo modelo na edição: valida data passada e conflito de horário, chama `UpdatePatient` para o paciente da consulta, atualiza a consulta e recalcula o valor final, tudo na mesma transação.
 | Autenticação | `GetLoginByCpf`, `RegisterLoginFailure`, `Login`, `ValidateSession`, `Logout`, `RecoverPassword`, `CheckRecoveryCode`, `UpdatePassword` |
 
 As validações de negócio disparam `SIGNAL SQLSTATE '45000'` com uma mensagem e um `MYSQL_ERRNO`, que a API converte em resposta HTTP: `50400` → 400, `50404` → 404, `50409` → 409 (conflito de horário).
@@ -148,17 +157,17 @@ API REST em .NET 8. Em ambiente de desenvolvimento, a documentação Swagger fic
 | PUT | `/Usuario/{id}` | ✔ | Atualiza telefone e e-mail |
 | DELETE | `/Usuario/{id}` | ✔ | Exclui o usuário e seus dados |
 | GET | `/Usuario/{id}/QtdPacientes` | ✔ | Quantidade de pacientes do usuário |
-| GET | `/Paciente` | ✔ | Lista os pacientes do usuário logado |
-| GET | `/Paciente/TabelaSimples` | ✔ | Pacientes com suas consultas (tabela da tela principal) |
-| GET | `/Paciente/{id}` | ✔ | Obtém um paciente |
-| GET | `/Paciente/{id}/QtdConsultas` | ✔ | Quantidade de consultas do paciente |
-| POST | `/Paciente` | ✔ | Cadastra um paciente |
-| PUT | `/Paciente/{id}` | ✔ | Atualiza nome e telefone |
+| PATCH | `/Paciente/{id}/StatusPagamento` | ✔ | Corpo `{ "adimplente": true \| false }`: marca o paciente como `Adimplente` ou `Inadimplente` (procedure `SetPatientPaymentStatus`) e devolve o valor gravado |
 | DELETE | `/Paciente/{id}` | ✔ | Exclui o paciente e suas consultas |
-| GET | `/Consulta` | ✔ | Lista as consultas do usuário logado |
-| POST | `/Consulta` | ✔ | Agenda uma consulta |
-| PUT | `/Consulta/{id}` | ✔ | Reagenda / atualiza uma consulta |
+| GET | `/Consulta` | ✔ | Dados completos das consultas e pacientes do usuário logado |
+| GET | `/Consulta/GetTableData` | ✔ | Linhas da tabela da tela principal (paciente, telefone, data e pagamento) |
+| GET | `/Consulta/{id}/Valor` | ✔ | Valor final de uma consulta |
+| POST | `/Consulta` | ✔ | Cadastra o paciente e agenda a consulta numa única transação; retorna `idPaciente` e `idConsulta` |
+| PUT | `/Consulta/{id}` | ✔ | Atualiza a consulta e os dados do paciente (nome, telefone, CEP, logradouro, número, bairro e situação do pagamento) numa única transação |
 | DELETE | `/Consulta/{id}` | ✔ | Exclui uma consulta |
+| GET | `/Cep/{cep}` | ✔ | Consulta o CEP no ViaCEP e devolve `{ logradouro, bairro }`; 400 se não tiver 8 dígitos, 404 se não existir, 502 se o ViaCEP estiver indisponível |
+
+Não existem `POST /Paciente` nem `PUT /Paciente/{id}`: o paciente é sempre cadastrado e editado junto com a consulta, em `POST /Consulta` e `PUT /Consulta/{id}`.
 
 ### Configuração (`appsettings.json`)
 

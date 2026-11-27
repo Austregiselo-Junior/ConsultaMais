@@ -31,13 +31,19 @@ drop table if exists `logger`;
   `idPaciente` int primary key auto_increment,
   `nome`varchar(100) not null,
   `telefone` varchar(20) not null,
-  `cpf` varchar(11) not null unique,
+  `cpf` varchar(11) not null,
   `dataCadastro` DATETIME DEFAULT (CURRENT_TIMESTAMP),
   `cep`varchar(100),
-  `statusPagamento` varchar(20) not null,
+  -- Endereco: logradouro e bairro vem do ViaCEP (pela API); o numero e digitado pelo usuario
+  `logradouro` varchar(150) null,
+  `numero` varchar(10) null,
+  `bairro` varchar(100) null,
+  `statusPagamento` varchar(20) not null default 'Adimplente',
   `fk_idUsuario` INT NOT NULL,
 	constraint `fk_paciente_usuario` FOREIGN KEY (`fk_idUsuario`) REFERENCES usuario(`idUsuario`),
-    constraint `chk_paciente_statusPagamento` check (`statusPagamento` in ('Regular', 'Inadimplente')));
+    constraint `chk_paciente_statusPagamento` check (`statusPagamento` in ('Adimplente', 'Inadimplente')),
+    -- O mesmo CPF pode ser paciente de profissionais diferentes, mas so uma vez para cada um
+    constraint `uq_paciente_cpf_usuario` unique (`cpf`, `fk_idUsuario`));
       
     create table `consulta` (
   `idConsulta` int primary key auto_increment,
@@ -46,7 +52,8 @@ drop table if exists `logger`;
   `categoria` bool default 0,
   `valorConsulta` DECIMAL(10,2) not null,
   `valorDesconto` DECIMAL(10,2) not null,
-  `valorPago` DECIMAL(10,2) not null,
+  `valorFinalConsulta` DECIMAL(10,2),
+  `custoConsulta` DECIMAL(10,2) not null,
   `diaVencimento` TINYINT UNSIGNED NOT NULL,
   `fk_idUsuario` INT NOT NULL,
   `fk_idPaciente` INT NOT NULL,
@@ -54,8 +61,9 @@ drop table if exists `logger`;
 	constraint `fk_consulta_paciente` FOREIGN KEY (`fk_idPaciente`) REFERENCES paciente(`idPaciente`),
 	constraint `chk_consulta_categoria` check (`categoria` in ('0', '1')),
     constraint `chk_consulta_valorConsulta` check (`valorConsulta` >=0),
-    constraint `chk_consulta_valorDesconto` check (`valorDesconto` >=0),
-    constraint `chk_consulta_valorPago` check (`valorPago` >=0),
+    constraint `chk_consulta_valorDesconto` check (`valorDesconto` between 0 and 100),
+    constraint `chk_consulta_valorFinalConsulta` check (`valorFinalConsulta` >=0),
+    constraint `chk_consulta_custoConsulta` check (`custoConsulta` >=0),
     constraint `chk_consulta_diaVencimento` check (`diaVencimento` between 1 and 30));
     
 	create table `logger`(
@@ -173,29 +181,34 @@ Delimiter ;
 -- Adicionar paciente -- 
 drop procedure if exists InsertPatient;
 Delimiter %%
-Create procedure InsertPatient(in p_nome varchar(100), in p_telefone varchar(20), in p_cpf varchar(11), in p_cep varchar(100), in p_statusPagamento varchar(20), in p_fkidUsuario int, out p_idPaciente int)
+Create procedure InsertPatient(in p_nome varchar(100), in p_telefone varchar(20), in p_cpf varchar(11), in p_cep varchar(100),
+	in p_logradouro varchar(150), in p_numero varchar(10), in p_bairro varchar(100),
+	in p_statusPagamento varchar(20), in p_fkidUsuario int, out p_idPaciente int)
 begin
-	INSERT INTO paciente (nome, telefone, cpf, cep, statusPagamento, fk_idUsuario)
-	VALUES (p_nome, p_telefone, p_cpf, p_cep, p_statusPagamento, p_fkidUsuario);
+	INSERT INTO paciente (nome, telefone, cpf, cep, logradouro, numero, bairro, statusPagamento, fk_idUsuario)
+	VALUES (p_nome, p_telefone, p_cpf, p_cep, p_logradouro, p_numero, p_bairro, p_statusPagamento, p_fkidUsuario);
 
 	-- Devolve o id gerado para a API
 	set p_idPaciente = LAST_INSERT_ID();
 end %%
 Delimiter ;
--- Call InsertPatient(@nome, @telefone, @cpf, @cep, @statusPagamento, @id, @idPaciente);
+-- Call InsertPatient(@nome, @telefone, @cpf, @cep, @logradouro, @numero, @bairro, @statusPagamento, @id, @idPaciente);
 
 -- Atualizar pacientes (somente do usuario logado) --
 drop procedure if exists UpdatePatient;
 Delimiter %%
-Create procedure UpdatePatient(in p_idPaciente int, in p_idUsuario int, in p_nome varchar(100), in p_telefone varchar(20), in p_cep varchar(100), in p_statusPagamento varchar(20))
+Create procedure UpdatePatient(in p_idPaciente int, in p_idUsuario int, in p_nome varchar(100), in p_telefone varchar(20), in p_cep varchar(100),
+	in p_logradouro varchar(150), in p_numero varchar(10), in p_bairro varchar(100), in p_statusPagamento varchar(20))
 begin
 	update paciente
-		set nome = p_nome, telefone = p_telefone, cep = p_cep, statusPagamento = p_statusPagamento
+		set nome = p_nome, telefone = p_telefone, cep = p_cep,
+			logradouro = p_logradouro, numero = p_numero, bairro = p_bairro,
+			statusPagamento = p_statusPagamento
 		where idPaciente = p_idPaciente
 		  and fk_idUsuario = p_idUsuario;
 end %%
 Delimiter ;
--- Call UpdatePatient(@id, @idUsuario, @nome, @telefone, @cep, @p_statusPagamento);
+-- Call UpdatePatient(@id, @idUsuario, @nome, @telefone, @cep, @logradouro, @numero, @bairro, @p_statusPagamento);
 
 -- Trigger: remove consultas antes de excluir o paciente --
 drop trigger if exists trg_before_delete_paciente;
@@ -241,26 +254,33 @@ Delimiter ;
 
 
 																					-- CRUD de Consulta --
--- Adicionar consulta (agendamento) -- 
+-- Adicionar consulta (agendamento) junto com o paciente --
+-- Cria o paciente (InsertPatient) e a consulta numa unica transacao:
+-- se qualquer etapa falhar (conflito de horario...), nada e gravado.
+-- Se o CPF ja e paciente do usuario, reaproveita o paciente (UpdatePatient) em vez de criar outro:
+-- assim o mesmo paciente pode ter varias consultas.
 drop procedure if exists InsertConsultation;
 Delimiter %%
-Create procedure InsertConsultation(in p_dataConsulta datetime, in p_duracaoMinutos int, in p_categoria bool, in p_valorConsulta DECIMAL(10,2), in p_valorDesconto DECIMAL(10,2), in p_valorPago DECIMAL(10,2), in p_diaVencimento TINYINT UNSIGNED, in p_fkidUsuario int, in p_fkidPaciente int, out p_idConsulta int)
+Create procedure InsertConsultation(
+	in p_nome varchar(100), in p_telefone varchar(20), in p_cpf varchar(11), in p_cep varchar(100),
+	in p_logradouro varchar(150), in p_numero varchar(10), in p_bairro varchar(100), in p_statusPagamento varchar(20),
+	in p_dataConsulta datetime, in p_duracaoMinutos int, in p_categoria bool, in p_valorConsulta DECIMAL(10,2), in p_valorDesconto DECIMAL(10,2),
+	in p_custoConsulta DECIMAL(10,2), in p_diaVencimento TINYINT UNSIGNED, in p_fkidUsuario int,
+	out p_idPaciente int, out p_idConsulta int)
 begin
-	declare v_pacienteDoUsuario int;
 	declare v_conflito int;
+	declare v_valorFinalConsulta DECIMAL(10,2);
 
-	-- 1. O paciente precisa ser deste usuario
-	select count(*) into v_pacienteDoUsuario
-	from paciente
-	where idPaciente = p_fkidPaciente
-	  and fk_idUsuario = p_fkidUsuario;
+	-- Qualquer erro: desfaz o paciente/consulta ja inseridos e repassa o erro original para a API
+	declare exit handler for sqlexception
+	begin
+		rollback;
+		resignal;
+	end;
 
-	if v_pacienteDoUsuario = 0 then
-		signal sqlstate '45000'
-			set message_text = 'Paciente nao pertence a este usuario', mysql_errno = 50400;
-	end if;
+	start transaction;
 
-	-- 2. Conflito de horario com outra consulta do mesmo usuario
+	-- 1. Conflito de horario com outra consulta do mesmo usuario (antes de inserir qualquer coisa)
 	select count(*) into v_conflito
 	from consulta
 	where fk_idUsuario = p_fkidUsuario
@@ -272,26 +292,69 @@ begin
 			set message_text = 'Conflito de horario com outra consulta', mysql_errno = 50409;
 	end if;
 
-	INSERT INTO consulta (dataConsulta, duracaoMinutos, categoria, valorConsulta, valorDesconto, valorPago, diaVencimento, fk_idUsuario, fk_idPaciente)
-	VALUES (p_dataConsulta, p_duracaoMinutos, p_categoria, p_valorConsulta, p_valorDesconto, p_valorPago, p_diaVencimento, p_fkidUsuario, p_fkidPaciente);
+	-- 2. Paciente do usuario logado: se o CPF ja esta cadastrado para ele, reaproveita o paciente
+	--    (atualizando nome, telefone, CEP, endereco e situacao com os dados enviados); senao, cria um novo
+	set p_idPaciente = null;
+	select idPaciente into p_idPaciente
+	from paciente
+	where cpf = p_cpf
+	  and fk_idUsuario = p_fkidUsuario;
+
+	if p_idPaciente is null then
+		call InsertPatient(p_nome, p_telefone, p_cpf, p_cep, p_logradouro, p_numero, p_bairro, p_statusPagamento, p_fkidUsuario, p_idPaciente);
+	else
+		call UpdatePatient(p_idPaciente, p_fkidUsuario, p_nome, p_telefone, p_cep, p_logradouro, p_numero, p_bairro, p_statusPagamento);
+	end if;
+
+	-- 3. Cria a consulta vinculada ao paciente (novo ou ja existente)
+	INSERT INTO consulta (dataConsulta, duracaoMinutos, categoria, valorConsulta, valorDesconto, custoConsulta, diaVencimento, fk_idUsuario, fk_idPaciente)
+	VALUES (p_dataConsulta, p_duracaoMinutos, p_categoria, p_valorConsulta, p_valorDesconto, p_custoConsulta, p_diaVencimento, p_fkidUsuario, p_idPaciente);
 
 	-- Devolve o id gerado para a API
 	set p_idConsulta = LAST_INSERT_ID();
+
+	-- 4. O valor final e sempre calculado pelo banco (nao vem do usuario)
+	call GetConsultationFinalValue(p_idConsulta, p_fkidUsuario, v_valorFinalConsulta);
+
+	update consulta
+		set valorFinalConsulta = v_valorFinalConsulta
+		where idConsulta = p_idConsulta;
+
+	commit;
 end %%
 Delimiter ;
+-- Call InsertConsultation(@nome, @telefone, @cpf, @cep, @logradouro, @numero, @bairro, @statusPagamento, @dataConsulta, @duracaoMinutos, @categoria, @valorConsulta, @valorDesconto, @custoConsulta, @diaVencimento, @idUsuario, @idPaciente, @idConsulta);
 
 -- Atualizar consultas por ID (Reagendamento, somente do usuario logado) --
 drop procedure if exists UpdateConsultationById;
 Delimiter %%
-Create procedure UpdateConsultationById(in p_idConsulta int, in p_idUsuario int, in p_dataConsulta datetime, in p_duracaoMinutos int, in p_categoria bool, in p_valorConsulta DECIMAL(10,2), in p_valorDesconto DECIMAL(10,2), in p_valorPago DECIMAL(10,2), in p_diaVencimento TINYINT UNSIGNED)
+-- Atualiza a consulta e o paciente dela (UpdatePatient) numa unica transacao:
+-- se qualquer etapa falhar (data passada, conflito de horario...), nada e gravado.
+Create procedure UpdateConsultationById(
+	in p_idConsulta int, in p_idUsuario int,
+	in p_nome varchar(100), in p_telefone varchar(20), in p_cep varchar(100),
+	in p_logradouro varchar(150), in p_numero varchar(10), in p_bairro varchar(100), in p_statusPagamento varchar(20),
+	in p_dataConsulta datetime, in p_duracaoMinutos int, in p_categoria bool, in p_valorConsulta DECIMAL(10,2), in p_valorDesconto DECIMAL(10,2),
+	in p_custoConsulta DECIMAL(10,2), in p_diaVencimento TINYINT UNSIGNED)
 begin
 	declare v_idUsuario int;
+	declare v_idPaciente int;
 	declare v_dataAtual datetime;
 	declare v_conflito int;
+	declare v_valorFinalConsulta DECIMAL(10,2);
 
-	-- 1. Busca o usuario e a data atual da consulta (consulta de outro usuario e tratada como inexistente)
-	select fk_idUsuario, dataConsulta
-	into v_idUsuario, v_dataAtual
+	-- Qualquer erro: desfaz o que ja foi alterado e repassa o erro original para a API
+	declare exit handler for sqlexception
+	begin
+		rollback;
+		resignal;
+	end;
+
+	start transaction;
+
+	-- 1. Busca o usuario, o paciente e a data atual da consulta (consulta de outro usuario e tratada como inexistente)
+	select fk_idUsuario, fk_idPaciente, dataConsulta
+	into v_idUsuario, v_idPaciente, v_dataAtual
 	from consulta
 	where idConsulta = p_idConsulta
 	  and fk_idUsuario = p_idUsuario;
@@ -320,14 +383,27 @@ begin
 			set message_text = 'Conflito de horario com outra consulta', mysql_errno = 50409;
 	end if;
 
-	-- 4. Atualiza a consulta
-	update consulta 
+	-- 4. Atualiza o paciente da consulta
+	call UpdatePatient(v_idPaciente, p_idUsuario, p_nome, p_telefone, p_cep, p_logradouro, p_numero, p_bairro, p_statusPagamento);
+
+	-- 5. Atualiza a consulta
+	update consulta
 		set dataConsulta = p_dataConsulta, duracaoMinutos = p_duracaoMinutos, categoria = p_categoria,
-			valorConsulta = p_valorConsulta, valorDesconto = p_valorDesconto, valorPago = p_valorPago,
-		    diaVencimento = p_diaVencimento
+			valorConsulta = p_valorConsulta, valorDesconto = p_valorDesconto,
+			custoConsulta = p_custoConsulta, diaVencimento = p_diaVencimento
 		where idConsulta = p_idConsulta;
+
+	-- 6. Recalcula o valor final com os novos valores (nao vem do usuario)
+	call GetConsultationFinalValue(p_idConsulta, p_idUsuario, v_valorFinalConsulta);
+
+	update consulta
+		set valorFinalConsulta = v_valorFinalConsulta
+		where idConsulta = p_idConsulta;
+
+	commit;
 end %%
 Delimiter ;
+-- Call UpdateConsultationById(@idConsulta, @idUsuario, @nome, @telefone, @cep, @logradouro, @numero, @bairro, @statusPagamento, @dataConsulta, @duracaoMinutos, @categoria, @valorConsulta, @valorDesconto, @custoConsulta, @diaVencimento);
 
 -- Deletar Consulta (com validacao, somente do usuario logado) --
 drop procedure if exists DeleteConsultation;
@@ -591,7 +667,7 @@ drop procedure if exists GetAllConsultationDetail;
 Delimiter %%
 Create procedure GetAllConsultationDetail(in p_idUsuario int)
 begin
-	select c.categoria, c.valorConsulta, c.valorDesconto, c.valorPago, c.diaVencimento
+	select c.idConsulta, p.idPaciente, p.nome, p.telefone, p.cpf, p.cep, p.logradouro, p.numero, p.bairro, c.dataConsulta, c.duracaoMinutos, p.statusPagamento, c.categoria, c.valorConsulta, c.valorDesconto, c.valorFinalConsulta, c.custoConsulta, c.diaVencimento
 	from consulta c
 	inner join paciente p on p.idPaciente = c.fk_idPaciente
 	where c.fk_idUsuario = p_idUsuario
@@ -600,12 +676,14 @@ end %%
 Delimiter ;
 -- Call GetAllConsultationDetail(@idUsuario);
 
--- Obter valor da consulta (somente do usuario logado) --
--- categoria = 1: aplica o desconto (valorConsulta - valorDesconto, nunca abaixo de zero)
+-- Obter valor final da consulta (somente do usuario logado) --
+-- Calcula o valorFinalConsulta a partir da categoria e devolve no parametro de saida:
+-- categoria = 1: aplica o desconto percentual (valorConsulta * (1 - valorDesconto/100), nunca abaixo de zero)
 -- categoria = 0: devolve o valorConsulta sem desconto
-drop procedure if exists GetConsultationValue;
+-- Chamada por InsertConsultation e UpdateConsultationById para gravar o valor final.
+drop procedure if exists GetConsultationFinalValue;
 Delimiter %%
-Create procedure GetConsultationValue(in p_idConsulta int, in p_idUsuario int)
+Create procedure GetConsultationFinalValue(in p_idConsulta int, in p_idUsuario int, out p_valorFinalConsulta DECIMAL(10,2))
 begin
 	declare v_existe int;
 
@@ -621,22 +699,23 @@ begin
 	end if;
 
 	select case
-	           when categoria = 1 then greatest(valorConsulta - valorDesconto, 0)
+	           when categoria = 1 then greatest(valorConsulta * (1 - valorDesconto/100), 0)
 	           else valorConsulta
-	       end as valorConsulta
+	       end
+	into p_valorFinalConsulta
 	from consulta
 	where idConsulta = p_idConsulta;
 end %%
 Delimiter ;
--- Call GetConsultationValue(@idConsulta, @idUsuario);
+-- Call GetConsultationFinalValue(@idConsulta, @idUsuario, @valorFinalConsulta); select @valorFinalConsulta;
 
 -- Definir status de pagamento do paciente (somente do usuario logado) --
--- p_regular = true: statusPagamento passa a ser 'Regular'
--- p_regular = false: statusPagamento passa a ser 'Inadimplente'
+-- p_adimplente = true: statusPagamento passa a ser 'Adimplente'
+-- p_adimplente = false: statusPagamento passa a ser 'Inadimplente'
 -- Devolve o statusPagamento gravado
 drop procedure if exists SetPatientPaymentStatus;
 Delimiter %%
-Create procedure SetPatientPaymentStatus(in p_idPaciente int, in p_idUsuario int, in p_regular bool)
+Create procedure SetPatientPaymentStatus(in p_idPaciente int, in p_idUsuario int, in p_adimplente bool)
 begin
 	declare v_existe int;
 
@@ -652,7 +731,7 @@ begin
 	end if;
 
 	update paciente
-		set statusPagamento = if(p_regular, 'Regular', 'Inadimplente')
+		set statusPagamento = if(p_adimplente, 'Adimplente', 'Inadimplente')
 		where idPaciente = p_idPaciente;
 
 	select statusPagamento
@@ -661,6 +740,28 @@ begin
 end %%
 Delimiter ;
 -- Call SetPatientPaymentStatus(@idPaciente, @idUsuario, true);
+
+-- Listar valores das consultas por periodo (somente do usuario logado) --
+-- Usada pela Analise Financeira (grafico data x receita).
+-- p_inicio / p_fim nulos = sem limite naquele lado; a data final inclui o dia inteiro.
+drop procedure if exists GetConsultationsByPeriod;
+Delimiter %%
+Create procedure GetConsultationsByPeriod(in p_idUsuario int, in p_inicio date, in p_fim date)
+begin
+	if p_inicio is not null and p_fim is not null and p_inicio > p_fim then
+		signal sqlstate '45000'
+			set message_text = 'A data inicial deve ser anterior ou igual a data final', mysql_errno = 50400;
+	end if;
+
+	select c.dataConsulta, c.valorFinalConsulta, c.custoConsulta
+	from consulta c
+	where c.fk_idUsuario = p_idUsuario
+	  and (p_inicio is null or c.dataConsulta >= p_inicio)
+	  and (p_fim is null or c.dataConsulta < p_fim + interval 1 day)
+	order by c.dataConsulta;
+end %%
+Delimiter ;
+-- Call GetConsultationsByPeriod(@idUsuario, '2026-12-01', '2026-12-30');
 
 
 

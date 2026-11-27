@@ -48,6 +48,20 @@ namespace ASoftwareVersaoFisioterapiaAPI.Services.SqlInjection
             if (valor is null || valor is string || valor.GetType().IsValueType)
                 return null;
 
+            // Listas (ex.: cadastro em lote): verifica cada item, informando a posição no campo inválido
+            if (valor is System.Collections.IEnumerable itens)
+            {
+                var indice = 0;
+                foreach (var item in itens)
+                {
+                    var campo = FindInvalidField(nome, item);
+                    if (campo is not null)
+                        return $"[{indice}].{campo}";
+                    indice++;
+                }
+                return null;
+            }
+
             // DTOs de request: verifica só as propriedades string marcadas com atributo [ValidarSqlInjection]
             var propriedades = valor.GetType()
                 .GetProperties(BindingFlags.Public | BindingFlags.Instance)
