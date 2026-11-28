@@ -1,0 +1,18 @@
+# Caddy: porta de entrada do sistema (80/443).
+# - Gera e renova o certificado HTTPS sozinho (Let's Encrypt) para o domínio em DOMINIO (.env).
+#   Com DOMINIO=localhost ele usa um certificado local, para testar no seu PC.
+# - /api/*  → repassa para a API pela rede interna do Docker (o "/api" é removido: /api/Auth/login → /Auth/login)
+# - resto   → arquivos do Angular; rotas como /paciente caem no index.html (o Angular resolve a rota)
+{$DOMINIO} {
+	encode gzip
+
+	handle_path /api/* {
+		reverse_proxy api:8080
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

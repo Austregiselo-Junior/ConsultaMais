@@ -1,29 +1,64 @@
+using ASoftwareVersaoFisioterapiaAPI.Cli;
 using ASoftwareVersaoFisioterapiaAPI.Data;
 using ASoftwareVersaoFisioterapiaAPI.HandlerExceptions;
 using ASoftwareVersaoFisioterapiaAPI.Repositories;
 using ASoftwareVersaoFisioterapiaAPI.Repositories.Interfaces;
 using ASoftwareVersaoFisioterapiaAPI.Services.Email;
 using ASoftwareVersaoFisioterapiaAPI.Services.FinancialAnalysis;
+using ASoftwareVersaoFisioterapiaAPI.Services.IA;
 using ASoftwareVersaoFisioterapiaAPI.Services.Interfaces;
+using ASoftwareVersaoFisioterapiaAPI.Services.Lembrete;
 using ASoftwareVersaoFisioterapiaAPI.Services.Senha;
 using ASoftwareVersaoFisioterapiaAPI.Services.SqlInjection;
 using ASoftwareVersaoFisioterapiaAPI.Services.Token;
 using ASoftwareVersaoFisioterapiaAPI.Services.ViaCep;
+using ASoftwareVersaoFisioterapiaAPI.Services.WhatsApp;
 using Dapper;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using System.Text;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Habilitar CORS
+// Habilitar CORS: só é usado no desenvolvimento (front em localhost:4200 e API em localhost:5228).
+// Em produção o front e a API ficam no mesmo domínio (o Caddy repassa /api para a API), então não há CORS.
+var origensCors = builder.Configuration.GetSection("Cors:Origens").Get<string[]>()
+    ?? ["http://localhost:3000", "http://localhost:4200"];
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowOrigin", policy =>
     {
-        policy.WithOrigins("http://localhost:3000", "http://localhost:4200").AllowAnyHeader().AllowAnyMethod();
+        policy.WithOrigins(origensCors).AllowAnyHeader().AllowAnyMethod();
     });
+});
+
+// A API fica atrás do Caddy (proxy reverso): usa o IP real do visitante (X-Forwarded-For), e não o IP do Caddy.
+// A API não é publicada para fora do Docker, então só o Caddy consegue mandar esses headers.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
+// Rate limit nas rotas públicas de autenticação (login e recuperação de senha): no máximo 5 tentativas
+// por minuto para cada IP, contra força bruta. Passou do limite → 429 Too Many Requests.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("auth", httpContext => RateLimitPartition.GetFixedWindowLimiter(
+        httpContext.Connection.RemoteIpAddress?.ToString() ?? "desconhecido",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    // Cadastro por convite (validar o link + cadastrar): um pouco mais folgado para quem erra um campo do formulário
+    options.AddPolicy("convite", httpContext => RateLimitPartition.GetFixedWindowLimiter(
+        httpContext.Connection.RemoteIpAddress?.ToString() ?? "desconhecido",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    options.OnRejected = async (context, cancellationToken) =>
+        await context.HttpContext.Response.WriteAsJsonAsync(
+            new { message = "Muitas tentativas. Aguarde um minuto e tente novamente." }, cancellationToken);
 });
 
 // Add services to the container.
@@ -109,12 +144,43 @@ builder.Services.AddHttpClient<IViaCepService, ViaCepService>(client =>
     client.Timeout = TimeSpan.FromSeconds(5);
 });
 
+// Lembrete de consulta por WhatsApp: IA (Gemini) gera o texto e a Evolution API envia.
+// Mesmo padrão do ViaCEP: cada serviço recebe um HttpClient já configurado.
+builder.Services.AddHttpClient<IGeminiService, GeminiService>(client =>
+{
+    client.BaseAddress = new Uri("https://generativelanguage.googleapis.com/");
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+builder.Services.AddHttpClient<IWhatsAppService, EvolutionWhatsAppService>(client =>
+{
+    var baseUrl = builder.Configuration["Evolution:BaseUrl"] ?? "http://localhost:8080/";
+    client.BaseAddress = new Uri(baseUrl.EndsWith('/') ? baseUrl : baseUrl + "/");
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+builder.Services.Configure<LembreteSettings>(builder.Configuration.GetSection("Lembrete"));
+
+// O worker é registrado como singleton para o LembreteController conseguir chamá-lo (endpoint de teste)
+// e como HostedService para o ASP.NET iniciá-lo junto com a API e rodar em segundo plano.
+builder.Services.AddSingleton<LembreteConsultaWorker>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<LembreteConsultaWorker>());
+
 // Converte os erros das procedures (SIGNAL) em respostas HTTP
 builder.Services.AddExceptionHandler<MySqlExceptionHandler>();
 builder.Services.AddProblemDetails();
 
 var app = builder.Build();
 
+switch (args.FirstOrDefault())
+{
+    case ConvidarCommand.Nome:
+        Environment.ExitCode = await ConvidarCommand.ExecutarAsync(app.Services, args);
+        return;
+    case CriarUsuarioCommand.Nome:
+        Environment.ExitCode = await CriarUsuarioCommand.ExecutarAsync(app.Services);
+        return;
+}
+
+app.UseForwardedHeaders();
 app.UseExceptionHandler();
 
 // Configure the HTTP request pipeline.
@@ -127,7 +193,11 @@ if (app.Environment.IsDevelopment())
 // Usar o CORS
 app.UseCors("AllowOrigin");
 
-app.UseHttpsRedirection();
+// Em produção o HTTPS é feito pelo Caddy; a API recebe HTTP pela rede interna do Docker
+if (app.Environment.IsDevelopment())
+    app.UseHttpsRedirection();
+
+app.UseRateLimiter();
 
 app.UseAuthentication();
 app.UseAuthorization();

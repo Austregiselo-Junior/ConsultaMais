@@ -1,0 +1,33 @@
+### MODELO das chamadas da Evolution API (vai para o GitHub: NÃO coloque chave nem telefone reais aqui).
+### Para usar: copie para "Evolution.local.http" (ignorado pelo Git) e preencha com os valores reais.
+### Local: docker compose up -d evolution-api evolution-db
+### Servidor: ssh -L 8080:localhost:8080 usuario@IP_DO_SERVIDOR  (o túnel traz a porta 8080 do servidor para o seu PC)
+
+### 1. Criar a instância (uma vez só)
+POST http://localhost:8080/instance/create
+apikey: COLOQUE-O-EVOLUTION_API_KEY-DO-.env
+Content-Type: application/json
+
+{
+  "instanceName": "asoftware",
+  "integration": "WHATSAPP-BAILEYS",
+  "qrcode": true
+}
+
+### 2. Pegar o QR Code (o campo "base64" é a imagem; cole num navegador). No celular: WhatsApp → Dispositivos conectados
+GET http://localhost:8080/instance/connect/asoftware
+apikey: COLOQUE-O-EVOLUTION_API_KEY-DO-.env
+
+### 3. Conferir se conectou (state = "open")
+GET http://localhost:8080/instance/connectionState/asoftware
+apikey: COLOQUE-O-EVOLUTION_API_KEY-DO-.env
+
+### 4. Mensagem de teste (número com 55 + DDD, só dígitos)
+POST http://localhost:8080/message/sendText/asoftware
+apikey: COLOQUE-O-EVOLUTION_API_KEY-DO-.env
+Content-Type: application/json
+
+{
+  "number": "5583999999999",
+  "text": "Teste do ASoftware"
+}

@@ -5,6 +5,7 @@ using ASoftwareVersaoFisioterapiaAPI.Services.Interfaces;
 using ASoftwareVersaoFisioterapiaAPI.Services.Token;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using System.Security.Cryptography;
 
 namespace ASoftwareVersaoFisioterapiaAPI.Controllers
@@ -33,6 +34,7 @@ namespace ASoftwareVersaoFisioterapiaAPI.Controllers
 
         [HttpPost("login")]
         [AllowAnonymous]
+        [EnableRateLimiting("auth")]
         public async Task<ActionResult<LoginResponseDTO>> PostLogin(LoginRequestDTO request)
         {
             var jti = Guid.NewGuid().ToString();
@@ -68,6 +70,7 @@ namespace ASoftwareVersaoFisioterapiaAPI.Controllers
 
         [HttpPost("recuperar-senha")]
         [AllowAnonymous]
+        [EnableRateLimiting("auth")]
         public async Task<ActionResult> PostRecoverPassword(RecuperarSenhaRequestDTO request)
         {
             var codigo = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
@@ -93,6 +96,7 @@ namespace ASoftwareVersaoFisioterapiaAPI.Controllers
 
         [HttpPut("atualizar-senha")]
         [AllowAnonymous]
+        [EnableRateLimiting("auth")]
         public async Task<ActionResult> PutUpdatePassword(AtualizarSenhaRequestDTO request)
         {
             var senhaAtual = await _authRepository.ConferirCodigoAsync(request.Cpf, request.Codigo);

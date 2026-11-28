@@ -5,10 +5,6 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace ASoftwareVersaoFisioterapiaAPI.Controllers
 {
-    /// <summary>
-    /// Consulta de endereço pelo CEP. O front chama esta rota e a API consulta o ViaCEP,
-    /// devolvendo só o logradouro e o bairro.
-    /// </summary>
     [Route("[controller]")]
     [ApiController]
     [Authorize]
@@ -24,10 +20,13 @@ namespace ASoftwareVersaoFisioterapiaAPI.Controllers
         [HttpGet("{cep}")]
         public async Task<ActionResult<EnderecoResponseDTO>> GetAddress(string cep, CancellationToken cancellationToken)
         {
-            // Aceita "01001-000" ou "01001000": fica só com os dígitos
-            var digitos = new string(cep.Where(char.IsDigit).ToArray());
-            if (digitos.Length != 8)
-                return BadRequest(new { message = "CEP deve ter 8 dígitos." });
+            string digitos;
+            (bool flowControl, ActionResult<EnderecoResponseDTO> value) = CepValidation(cep, out digitos);
+
+            if (!flowControl)
+            {
+                return value;
+            }
 
             try
             {
@@ -39,10 +38,17 @@ namespace ASoftwareVersaoFisioterapiaAPI.Controllers
             }
             catch (Exception ex) when ((ex is HttpRequestException or TaskCanceledException) && !cancellationToken.IsCancellationRequested)
             {
-                // ViaCEP fora do ar, sem internet ou timeout (TaskCanceledException do HttpClient)
                 return StatusCode(StatusCodes.Status502BadGateway,
                     new { message = "Serviço de CEP indisponível. Tente novamente." });
             }
+        }
+
+        private (bool flowControl, ActionResult<EnderecoResponseDTO> value) CepValidation(string cep, out string digitos)
+        {
+            digitos = new string(cep.Where(char.IsDigit).ToArray());
+            if (digitos.Length != 8)
+                return (flowControl: false, value: BadRequest(new { message = "CEP deve ter 8 dígitos." }));
+            return (flowControl: true, value: null);
         }
     }
 }

@@ -14,5 +14,8 @@ namespace ASoftwareVersaoFisioterapiaAPI.Repositories.Interfaces
         Task<decimal> GetConsultationValue(int id, int idUsuario);
         /// <summary>Data, valor final e custo das consultas do usuário no período (nulo = sem limite).</summary>
         Task<IEnumerable<ConsultationFinancialDataDTO>> GetConsultationsByPeriod(int idUsuario, DateOnly? inicio, DateOnly? fim);
+        /// <summary>Consultas do dia (de todos os usuários) que ainda não receberam o lembrete de WhatsApp.</summary>
+        Task<IEnumerable<ConsultaLembreteDTO>> GetConsultationsForReminder(DateOnly dia);
+        Task MarkReminderSent(int idConsulta);
     }
 }

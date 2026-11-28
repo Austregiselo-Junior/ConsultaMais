@@ -2,13 +2,14 @@
  -- Discentes: Austregíselo Junior
  
   -- Criando banco de dados e tabelas
+drop database IF EXISTS ConsultaMais;
 CREATE DATABASE IF NOT EXISTS ConsultaMais;
 USE ConsultaMais;
---  drop database ConsultaMais;
 
 -- Codigos de erro dos SIGNALs (MYSQL_ERRNO), convertidos em status HTTP pela API (MySqlExceptionHandler):
 --   50400 = requisicao invalida (400), 50404 = registro nao encontrado (404), 50409 = conflito de horario (409)
 
+drop table if exists `convite`;
 drop table if exists `sessao`;
 drop table if exists `consulta`;
 drop table if exists `paciente`;
@@ -55,6 +56,8 @@ drop table if exists `logger`;
   `valorFinalConsulta` DECIMAL(10,2),
   `custoConsulta` DECIMAL(10,2) not null,
   `diaVencimento` TINYINT UNSIGNED NOT NULL,
+  -- Lembrete de WhatsApp enviado no dia anterior (volta a 0 quando a consulta e remarcada)
+  `lembreteEnviado` BOOLEAN NOT NULL DEFAULT FALSE,
   `fk_idUsuario` INT NOT NULL,
   `fk_idPaciente` INT NOT NULL,
 	constraint `fk_consulta_usuario` FOREIGN KEY (`fk_idUsuario`) REFERENCES usuario(`idUsuario`),
@@ -79,6 +82,15 @@ drop table if exists `logger`;
   `expiraEm` DATETIME NOT NULL,
   `revogada` BOOLEAN NOT NULL DEFAULT FALSE,
 	constraint `fk_sessao_usuario` FOREIGN KEY (`fk_idUsuario`) REFERENCES usuario(`idUsuario`));
+
+    -- Convites de cadastro: so cria conta quem recebeu o link por e-mail (o token e guardado como SHA2, nunca em texto)
+    create table `convite` (
+  `idConvite` int primary key auto_increment,
+  `email` varchar(100) not null,
+  `tokenHash` char(64) not null unique,
+  `dataCriacao` DATETIME DEFAULT (CURRENT_TIMESTAMP),
+  `expiraEm` DATETIME NOT NULL,
+  `usadoEm` DATETIME NULL);
 
 																					-- CRUD de Usuario --
 -- Adicionar usuario -- 
@@ -390,7 +402,9 @@ begin
 	update consulta
 		set dataConsulta = p_dataConsulta, duracaoMinutos = p_duracaoMinutos, categoria = p_categoria,
 			valorConsulta = p_valorConsulta, valorDesconto = p_valorDesconto,
-			custoConsulta = p_custoConsulta, diaVencimento = p_diaVencimento
+			custoConsulta = p_custoConsulta, diaVencimento = p_diaVencimento,
+			-- Remarcou: o lembrete de WhatsApp precisa ser enviado de novo para a nova data
+			lembreteEnviado = if(p_dataConsulta <> v_dataAtual, false, lembreteEnviado)
 		where idConsulta = p_idConsulta;
 
 	-- 6. Recalcula o valor final com os novos valores (nao vem do usuario)
@@ -764,7 +778,137 @@ Delimiter ;
 -- Call GetConsultationsByPeriod(@idUsuario, '2026-12-01', '2026-12-30');
 
 
+																					-- Lembrete de consulta (WhatsApp) --
+-- Banco ja existente (sem recriar as tabelas): ALTER TABLE consulta ADD COLUMN lembreteEnviado BOOLEAN NOT NULL DEFAULT FALSE AFTER diaVencimento;
+
+-- Listar consultas do dia para o lembrete --
+-- Usada pelo LembreteConsultaWorker da API (todos os usuarios, por isso nao filtra por p_idUsuario).
+-- Devolve tambem as ja avisadas (lembreteEnviado = 1): a API nao reenvia, so mostra no resumo do endpoint de teste.
+drop procedure if exists GetConsultationsForReminder;
+Delimiter %%
+Create procedure GetConsultationsForReminder(in p_dia date)
+begin
+	select c.idConsulta, c.fk_idUsuario as idUsuario, p.nome, p.telefone, c.dataConsulta,
+	       u.nome as nomeProfissional, c.lembreteEnviado
+	from consulta c
+	inner join paciente p on p.idPaciente = c.fk_idPaciente
+	inner join usuario u on u.idUsuario = c.fk_idUsuario
+	where c.dataConsulta >= p_dia
+	  and c.dataConsulta < p_dia + interval 1 day
+	order by c.dataConsulta;
+end %%
+Delimiter ;
+-- Call GetConsultationsForReminder(curdate() + interval 1 day);
+
+-- Marcar lembrete como enviado --
+drop procedure if exists MarkReminderSent;
+Delimiter %%
+Create procedure MarkReminderSent(in p_idConsulta int)
+begin
+	update consulta
+		set lembreteEnviado = true
+		where idConsulta = p_idConsulta;
+end %%
+Delimiter ;
+-- Call MarkReminderSent(@idConsulta);
 
 
+																					-- Convite de cadastro --
+-- Banco ja existente (sem recriar as tabelas): rode o create table `convite` acima e as procedures abaixo.
 
+-- Criar convite --
+-- Chamada pelo comando "dotnet run -- convidar email" (so o desenvolvedor). A API gera o token e envia o link por e-mail;
+-- aqui ele e guardado como SHA2 e vale p_horas. Um novo convite para o mesmo e-mail invalida os anteriores.
+drop procedure if exists CreateInvite;
+Delimiter %%
+Create procedure CreateInvite(in p_email varchar(100), in p_token varchar(64), in p_horas int)
+begin
+	if exists (select 1 from usuario where email = p_email) then
+		signal sqlstate '45000'
+			set message_text = 'Ja existe um usuario com este e-mail', mysql_errno = 50409;
+	end if;
 
+	update convite
+		set expiraEm = now()
+		where email = p_email
+		  and usadoEm is null
+		  and expiraEm > now();
+
+	insert into convite (email, tokenHash, expiraEm)
+	values (p_email, SHA2(p_token, 256), date_add(now(), interval p_horas hour));
+
+	insert into logger (mensagem)
+	values (concat('Convite de cadastro criado para ', p_email));
+end %%
+Delimiter ;
+-- Call CreateInvite(@email, @token, 48);
+
+-- Conferir convite --
+-- Usada pela tela de cadastro ao abrir o link: devolve o e-mail do convite (que a pessoa nao pode trocar).
+drop procedure if exists GetInviteEmail;
+Delimiter %%
+Create procedure GetInviteEmail(in p_token varchar(64))
+begin
+	declare v_email varchar(100);
+
+	set v_email = (select email
+	               from convite
+	               where tokenHash = SHA2(p_token, 256)
+	                 and usadoEm is null
+	                 and expiraEm > now());
+
+	if v_email is null then
+		signal sqlstate '45000'
+			set message_text = 'Convite invalido ou expirado', mysql_errno = 50404;
+	end if;
+
+	select v_email as email;
+end %%
+Delimiter ;
+-- Call GetInviteEmail(@token);
+
+-- Cadastrar usuario pelo convite --
+-- Numa transacao: confere o convite (bloqueando a linha para ele nao ser usado duas vezes ao mesmo tempo),
+-- cria o usuario com o e-mail DO CONVITE (InsertUser) e marca o convite como usado.
+drop procedure if exists RegisterUserByInvite;
+Delimiter %%
+Create procedure RegisterUserByInvite(in p_token varchar(64), in p_cpf varchar(11), in p_senha varchar(255),
+	in p_nome varchar(100), in p_telefone varchar(20), out p_idUsuario int)
+begin
+	declare v_idConvite int;
+	declare v_email varchar(100);
+
+	declare exit handler for sqlexception
+	begin
+		rollback;
+		resignal;
+	end;
+
+	start transaction;
+
+	select idConvite, email
+	into v_idConvite, v_email
+	from convite
+	where tokenHash = SHA2(p_token, 256)
+	  and usadoEm is null
+	  and expiraEm > now()
+	for update;
+
+	if v_idConvite is null then
+		signal sqlstate '45000'
+			set message_text = 'Convite invalido ou expirado', mysql_errno = 50404;
+	end if;
+
+	call InsertUser(p_cpf, p_senha, p_nome, p_telefone, v_email, p_idUsuario);
+
+	update convite
+		set usadoEm = now()
+		where idConvite = v_idConvite;
+
+	insert into logger (mensagem)
+	values (concat('Usuario ', p_idUsuario, ' cadastrado pelo convite ', v_idConvite));
+
+	commit;
+end %%
+Delimiter ;
+-- Call RegisterUserByInvite(@token, @cpf, @senha, @nome, @telefone, @idUsuario);

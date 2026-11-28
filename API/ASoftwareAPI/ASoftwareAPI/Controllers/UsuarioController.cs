@@ -4,6 +4,7 @@ using ASoftwareVersaoFisioterapiaAPI.Services.Interfaces;
 using ASoftwareVersaoFisioterapiaAPI.Services.Token;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace ASoftwareVersaoFisioterapiaAPI.Controllers
 {
@@ -32,11 +33,26 @@ namespace ASoftwareVersaoFisioterapiaAPI.Controllers
             return (usuario is null) ? NotFound(new { message = "Usuario não encontrado." }) : Ok(usuario);
         }
 
+        // Cadastro só por convite: o desenvolvedor roda "dotnet run -- convidar email@exemplo.com" (Cli/ConvidarCommand.cs),
+        // a pessoa recebe o link /cadastro?convite=TOKEN por e-mail e a tela de cadastro usa as duas rotas abaixo.
+
+        /// <summary>Etapa 1 (ao abrir o link): confere o convite e devolve o e-mail dele para a tela de cadastro.</summary>
+        [HttpPost("convite/validar")]
+        [AllowAnonymous]
+        [EnableRateLimiting("convite")]
+        public async Task<ActionResult> PostValidarConvite(ValidarConviteDTO request)
+        {
+            var email = await _usuarioRepository.GetInviteEmailAsync(request.Convite);
+            return Ok(new { email });
+        }
+
+        /// <summary>Etapa 2: cria a conta com o e-mail do convite e invalida o convite (uso único).</summary>
         [HttpPost]
         [AllowAnonymous]
-        public async Task<ActionResult<int>> Post(InsertUserDTO request)
+        [EnableRateLimiting("convite")]
+        public async Task<ActionResult<int>> Post(RegisterByInviteDTO request)
         {
-            var id = await _usuarioRepository.InsertUserAsync(request, _senhaService.GerarHash(request.Senha));
+            var id = await _usuarioRepository.RegisterByInviteAsync(request, _senhaService.GerarHash(request.Senha));
             var usuario = await _usuarioRepository.GetUserById(id);
             return new CreatedAtRouteResult("ObterUsuario", new { id }, usuario);
         }

@@ -39,12 +39,17 @@ export class AuthService {
       .pipe(tap((sessao) => localStorage.setItem(CHAVE_SESSAO, JSON.stringify(sessao))));
   }
 
-  /** Cadastro de um novo usuário (rota pública POST /Usuario). */
+  /** Cadastro por convite, etapa 1: confere o token do link e devolve o e-mail do convite. */
+  validarConvite(convite: string): Observable<{ email: string }> {
+    return this.http.post<{ email: string }>(`${API_URL}/Usuario/convite/validar`, { convite });
+  }
+
+  /** Cadastro por convite, etapa 2: cria a conta (o e-mail é o do convite, por isso não é enviado). */
   cadastrar(dados: {
+    convite: string;
     nome: string;
     cpf: string;
     telefone: string;
-    email: string;
     senha: string;
   }): Observable<unknown> {
     return this.http.post(`${API_URL}/Usuario`, dados);

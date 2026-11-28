@@ -40,6 +40,39 @@ namespace ASoftwareVersaoFisioterapiaAPI.Repositories
             return parameters.Get<int>("p_idUsuario");
         }
 
+        public async Task CreateInviteAsync(string email, string token, int horas)
+        {
+            using var connection = _connectionFactory.CreateConnection();
+            await connection.ExecuteAsync("CreateInvite",
+                new { p_email = email, p_token = token, p_horas = horas }, commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<string> GetInviteEmailAsync(string token)
+        {
+            using var connection = _connectionFactory.CreateConnection();
+            return await connection.QuerySingleAsync<string>("GetInviteEmail",
+                new { p_token = token }, commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<int> RegisterByInviteAsync(RegisterByInviteDTO usuario, string senhaHash)
+        {
+            // A procedure confere o convite, cria o usuário (InsertUser) e marca o convite como usado na mesma transação
+            var parameters = new DynamicParameters(new
+            {
+                p_token = usuario.Convite,
+                p_cpf = usuario.Cpf,
+                p_senha = senhaHash,
+                p_nome = usuario.Nome,
+                p_telefone = usuario.Telefone
+            });
+            parameters.Add("p_idUsuario", dbType: DbType.Int32, direction: ParameterDirection.Output);
+
+            using var connection = _connectionFactory.CreateConnection();
+            await connection.ExecuteAsync("RegisterUserByInvite", parameters, commandType: CommandType.StoredProcedure);
+
+            return parameters.Get<int>("p_idUsuario");
+        }
+
         public async Task UpdateUserAsync(int id, UpdateUserDTO usuario)
         {
             using var connection = _connectionFactory.CreateConnection();

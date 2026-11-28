@@ -12,6 +12,10 @@
           @if (error()) {
             <p class="text-danger text-center">{{ error() }}</p>
           }
+          @if (estado() === 'verificando') {
+            <p class="text-center text-muted">Verificando convite...</p>
+          }
+          @if (estado() === 'valido') {
           <form (ngSubmit)="handleSubmit()">
             <div class="mb-3">
               <label class="form-label" for="nome">Nome</label>
@@ -71,11 +75,11 @@
                   class="form-control"
                   id="email"
                   name="email"
-                  placeholder="seuemail@exemplo.com"
                   maxlength="100"
                   autocomplete="email"
-                  [(ngModel)]="email"
-                  required
+                  [value]="email"
+                  readonly
+                  title="O e-mail é o do convite e não pode ser alterado"
                 />
               </div>
             </div>
@@ -116,6 +120,7 @@
               {{ loading() ? 'Cadastrando...' : 'Cadastrar' }}
             </button>
           </form>
+          }
           <div class="text-center mt-3 small">
             Já tem conta? <a routerLink="/login">Entrar</a>
           </div>

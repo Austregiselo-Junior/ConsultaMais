@@ -119,5 +119,19 @@ namespace ASoftwareVersaoFisioterapiaAPI.Repositories
                 p_fim = fim?.ToDateTime(TimeOnly.MinValue)
             }, commandType: CommandType.StoredProcedure);
         }
+
+        public async Task<IEnumerable<ConsultaLembreteDTO>> GetConsultationsForReminder(DateOnly dia)
+        {
+            using var connection = _connectionFactory.CreateConnection();
+            return await connection.QueryAsync<ConsultaLembreteDTO>("GetConsultationsForReminder",
+                new { p_dia = dia.ToDateTime(TimeOnly.MinValue) }, commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task MarkReminderSent(int idConsulta)
+        {
+            using var connection = _connectionFactory.CreateConnection();
+            await connection.ExecuteAsync("MarkReminderSent",
+                new { p_idConsulta = idConsulta }, commandType: CommandType.StoredProcedure);
+        }
     }
 }

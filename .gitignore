@@ -473,12 +473,13 @@ DB/dumps/
 .env
 .env.*
 !.env.example
+# Cópias locais de arquivos .http com chaves e telefones reais (o modelo versionado é o Evolution.http)
+*.local.http
 appsettings.*.local.json
 appsettings.Local.json
 
-# Configuração da API com credenciais reais (banco, JWT e SMTP)
-appsettings.json
-appsettings.Development.json
+# appsettings.json e appsettings.Development.json são versionados: não têm segredos.
+# As credenciais (banco, JWT, SMTP, Gemini, Evolution) ficam no user-secrets (local) e no .env (servidor).
 
 secrets.json
 *.key

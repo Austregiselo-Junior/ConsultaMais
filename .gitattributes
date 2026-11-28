@@ -1,0 +1,3 @@
+# Scripts executados dentro dos containers Linux precisam de quebra de linha LF (no Windows o Git trocaria por CRLF)
+*.sh text eol=lf
+Caddyfile text eol=lf

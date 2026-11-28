@@ -1,0 +1,100 @@
+# ASoftware: sistema inteiro num servidor só.
+#   docker compose up -d --build                       → sobe tudo (servidor)
+#   docker compose up -d evolution-api evolution-db    → só o WhatsApp (desenvolvimento, API rodando com dotnet run)
+#
+# EXPOSIÇÃO (o que a internet enxerga):
+#   web            → 80/443 publicadas: é a ÚNICA porta de entrada
+#   evolution-api  → 127.0.0.1:8080: só o próprio servidor (QR Code via túnel SSH)
+#   api, mysql, evolution-db → SEM "ports": só a rede interna do Docker enxerga
+# Atenção: o Docker ignora o firewall (ufw). Nunca publique "3306:3306", "5432:5432" ou "8080:8080".
+
+name: asoftware
+
+services:
+  web:
+    build: ./Front
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMINIO: ${DOMINIO}
+    volumes:
+      - caddy_data:/data        # certificados HTTPS
+      - caddy_config:/config
+    depends_on:
+      - api
+
+  api:
+    build: ./API/ASoftwareAPI/ASoftwareAPI
+    restart: unless-stopped
+    environment:
+      TZ: America/Sao_Paulo   # o lembrete usa a hora local (09:00 de Brasília)
+      ConnectionStrings__DefaultConnection: "Server=mysql;Database=ConsultaMais;User Id=${MYSQL_USER};Password=${MYSQL_PASSWORD};"
+      Jwt__Key: ${JWT_KEY}
+      Smtp__Password: ${SMTP_PASSWORD}
+      Convite__UrlCadastro: https://${DOMINIO}/cadastro   # link enviado no e-mail de convite
+      Gemini__ApiKey: ${GEMINI_API_KEY}
+      Evolution__BaseUrl: http://evolution-api:8080/   # nome do serviço = endereço na rede interna
+      Evolution__ApiKey: ${EVOLUTION_API_KEY}
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      TZ: America/Sao_Paulo
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ConsultaMais
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    volumes:
+      - mysql_data:/var/lib/mysql
+      # Rodam só na PRIMEIRA vez (volume vazio): cria tabelas/procedures e limita o usuário da API
+      - ./DB/ScriptConsultaMais.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./DB/docker/02-permissoes.sh:/docker-entrypoint-initdb.d/02-permissoes.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  evolution-api:
+    # Confira a tag mais recente em https://hub.docker.com/r/evoapicloud/evolution-api/tags e fixe a versão no .env
+    image: evoapicloud/evolution-api:${EVOLUTION_VERSAO}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      SERVER_URL: http://localhost:8080
+      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY}
+      DATABASE_ENABLED: "true"
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: "postgresql://evolution:${EVOLUTION_DB_PASSWORD}@evolution-db:5432/evolution?schema=public"
+      DATABASE_CONNECTION_CLIENT_NAME: asoftware
+      CACHE_REDIS_ENABLED: "false"
+      CACHE_LOCAL_ENABLED: "true"
+    volumes:
+      - evolution_instances:/evolution/instances   # sessão do WhatsApp: sobrevive a restart
+    depends_on:
+      - evolution-db
+
+  evolution-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: evolution
+      POSTGRES_PASSWORD: ${EVOLUTION_DB_PASSWORD}
+      POSTGRES_DB: evolution
+    volumes:
+      - evolution_pg:/var/lib/postgresql/data
+
+volumes:
+  mysql_data:
+  evolution_instances:
+  evolution_pg:
+  caddy_data:
+  caddy_config:
