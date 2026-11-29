@@ -3,7 +3,8 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 
-COPY package.json package-lock.json ./
+# O .npmrc (legacy-peer-deps) precisa vir junto: o package-lock.json foi gerado com essa opção
+COPY package.json package-lock.json .npmrc ./
 RUN npm ci
 
 COPY . .
