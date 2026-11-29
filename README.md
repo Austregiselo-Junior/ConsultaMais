@@ -1,8 +1,8 @@
-# ASoftware — Sistema de Gestão para Fisioterapeutas
+# Consulta+ — Sistema de Gestão para Fisioterapeutas
 
 Projeto final da Pós-Graduação em Desenvolvimento Web Full Stack.
 
-O **ASoftware** é um sistema web para fisioterapeutas gerenciarem seus **pacientes** e **consultas** (agendamento, reagendamento e controle de pagamento). Cada profissional tem sua própria conta e acessa apenas os dados que cadastrou.
+O **Consulta+** é um sistema web para fisioterapeutas gerenciarem seus **pacientes** e **consultas** (agendamento, reagendamento e controle de pagamento). Cada profissional tem sua própria conta e acessa apenas os dados que cadastrou.
 
 **Autor:** Austregíselo Junior
 
@@ -50,9 +50,9 @@ O **ASoftware** é um sistema web para fisioterapeutas gerenciarem seus **pacien
 ```text
 .
 ├── API/                         Back-end em .NET 8
-│   └── ASoftwareAPI/
-│       ├── ASoftwareVersaoFisioterapiaAPI.sln
-│       └── ASoftwareAPI/
+│   └── ConsultaMaisAPI/
+│       ├── ConsultaMaisAPI.sln
+│       └── ConsultaMaisAPI/
 │           ├── Controllers/         Auth, Usuario, Paciente, Consulta
 │           ├── Data/                Fábrica de conexões MySQL
 │           ├── DTOs/                Objetos de requisição e resposta
@@ -214,10 +214,10 @@ Depois, crie um usuário para a API com acesso ao `ConsultaMais`, ou ajuste a co
 
 ### 2. API
 
-Configure a connection string, a chave JWT e o SMTP em `API/ASoftwareAPI/ASoftwareAPI/appsettings.json` (ou, de preferência, com `dotnet user-secrets`, veja [Segurança](#segurança)). Em seguida:
+Configure a connection string, a chave JWT e o SMTP em `API/ConsultaMaisAPI/ConsultaMaisAPI/appsettings.json` (ou, de preferência, com `dotnet user-secrets`, veja [Segurança](#segurança)). Em seguida:
 
 ```bash
-cd API/ASoftwareAPI/ASoftwareAPI
+cd API/ConsultaMaisAPI/ConsultaMaisAPI
 dotnet restore
 dotnet run --launch-profile http
 ```
@@ -238,6 +238,24 @@ Acesse <http://localhost:4200>.
 
 Outros comandos do front-end: `npm run build` (gera a versão de produção em `dist/`) e `npm test` (testes com Vitest).
 
+### Migração de um servidor com o nome antigo (ASoftware)
+
+O projeto se chamava **ASoftware**. Em um servidor que já rodava com esse nome, faça o seguinte antes de subir a versão nova:
+
+- **Volumes do Docker:** o projeto do compose agora se chama `consultamais`, então os volumes passam a ser `consultamais_*` em vez de `asoftware_*`. Se você subir sem migrar, o banco aparece vazio. Copie os dados de cada volume antigo para o novo (ou faça dump/restore do MySQL) antes de rodar `docker compose up`:
+
+  ```bash
+  docker compose -p asoftware down
+  for v in mysql_data evolution_instances evolution_pg caddy_data caddy_config; do
+    docker volume create consultamais_$v
+    docker run --rm -v asoftware_$v:/de -v consultamais_$v:/para alpine sh -c "cp -a /de/. /para/"
+  done
+  ```
+
+- **Usuário MySQL:** o `.env.example` agora sugere `consultamais_api`. Se você copiou o volume antigo, mantenha no `.env` o usuário que já existe nele (`asoftware_api`) ou crie o usuário novo no MySQL.
+- **WhatsApp (Evolution):** a instância padrão agora é `consultamais`. Crie a instância e leia o QR code de novo (veja `Evolution.http`).
+- **JWT:** o Issuer e a Audience mudaram (`ConsultaMaisAPI` / `ConsultaMaisFront`), então quem estava logado precisa entrar de novo.
+
 ## Segurança
 
 - **Senhas** são guardadas como hash PBKDF2 com salt (`PasswordHasher` do ASP.NET Core Identity), gerado na API; o banco nunca recebe a senha em texto puro.
@@ -250,7 +268,7 @@ Outros comandos do front-end: `npm run build` (gera a versão de produção em `
 > ⚠️ Não publique credenciais reais no repositório. Mantenha a senha do banco, a chave JWT e a senha do SMTP fora do `appsettings.json` versionado, usando por exemplo `dotnet user-secrets`:
 >
 > ```bash
-> cd API/ASoftwareAPI/ASoftwareAPI
+> cd API/ConsultaMaisAPI/ConsultaMaisAPI
 > dotnet user-secrets init
 > dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=127.0.0.1;Database=ConsultaMais;User Id=<usuario>;Password=<senha>;"
 > dotnet user-secrets set "Jwt:Key" "<chave-com-pelo-menos-32-caracteres>"

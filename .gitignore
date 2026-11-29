@@ -1,5 +1,5 @@
 ## =====================================================================
-## .gitignore do repositório ASoftware (API + DB + Front)
+## .gitignore do repositório Consulta+ (API + DB + Front)
 ## =====================================================================
 ## Seções:
 ##   1. .NET / Visual Studio (API)   -> baseado em API/.gitignore
@@ -455,7 +455,7 @@ pnpm-debug.log*
 ## ---------------------------------------------------------------------
 ## 3. Banco de dados (DB)
 ## ---------------------------------------------------------------------
-# O script DB/ScriptASoftware.sql DEVE ser versionado.
+# O script DB/ScriptConsultaMais.sql DEVE ser versionado.
 # Ignora apenas dumps, backups e arquivos locais do MySQL.
 *.dump
 *.sql.bak

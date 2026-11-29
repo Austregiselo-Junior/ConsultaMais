@@ -1,4 +1,4 @@
-# ASoftware: sistema inteiro num servidor só.
+# Consulta+: sistema inteiro num servidor só.
 #   docker compose up -d --build                       → sobe tudo (servidor)
 #   docker compose up -d evolution-api evolution-db    → só o WhatsApp (desenvolvimento, API rodando com dotnet run)
 #
@@ -8,7 +8,7 @@
 #   api, mysql, evolution-db → SEM "ports": só a rede interna do Docker enxerga
 # Atenção: o Docker ignora o firewall (ufw). Nunca publique "3306:3306", "5432:5432" ou "8080:8080".
 
-name: asoftware
+name: consultamais
 
 services:
   web:
@@ -27,7 +27,7 @@ services:
       - api
 
   api:
-    build: ./API/ASoftwareAPI/ASoftwareAPI
+    build: ./API/ConsultaMaisAPI/ConsultaMaisAPI
     restart: unless-stopped
     environment:
       TZ: America/Sao_Paulo   # o lembrete usa a hora local (09:00 de Brasília)
@@ -74,7 +74,7 @@ services:
       DATABASE_ENABLED: "true"
       DATABASE_PROVIDER: postgresql
       DATABASE_CONNECTION_URI: "postgresql://evolution:${EVOLUTION_DB_PASSWORD}@evolution-db:5432/evolution?schema=public"
-      DATABASE_CONNECTION_CLIENT_NAME: asoftware
+      DATABASE_CONNECTION_CLIENT_NAME: consultamais
       CACHE_REDIS_ENABLED: "false"
       CACHE_LOCAL_ENABLED: "true"
     volumes:
