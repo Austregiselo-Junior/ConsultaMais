@@ -269,7 +269,8 @@ export class PacientePage implements OnInit {
     if (!this.validarObrigatorios(dados)) return;
 
     // Uma única chamada (POST /Consulta): a procedure InsertConsultation cria o paciente (ou reaproveita
-    // o já cadastrado com o mesmo CPF) e a consulta na mesma transação.
+    // o já cadastrado com o mesmo CPF) e a consulta na mesma transação. O CPF é único no sistema:
+    // se já for paciente de outro profissional, a API responde 409 e a mensagem aparece no formulário.
     // O usuário dono dos dois registros vem do token da sessão.
     this.consultaService.adicionar(dados).subscribe({
       next: (resposta) => {

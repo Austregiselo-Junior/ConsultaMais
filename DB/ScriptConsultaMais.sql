@@ -7,7 +7,7 @@ CREATE DATABASE IF NOT EXISTS ConsultaMais;
 USE ConsultaMais;
 
 -- Codigos de erro dos SIGNALs (MYSQL_ERRNO), convertidos em status HTTP pela API (MySqlExceptionHandler):
---   50400 = requisicao invalida (400), 50404 = registro nao encontrado (404), 50409 = conflito de horario (409)
+--   50400 = requisicao invalida (400), 50404 = registro nao encontrado (404), 50409 = conflito (409): horario ocupado ou CPF de paciente de outro profissional
 
 drop table if exists `convite`;
 drop table if exists `sessao`;
@@ -32,6 +32,7 @@ drop table if exists `logger`;
   `idPaciente` int primary key auto_increment,
   `nome`varchar(100) not null,
   `telefone` varchar(20) not null,
+  -- CPF unico no sistema inteiro (independe do profissional) e imutavel (trigger trg_before_update_paciente_cpf)
   `cpf` varchar(11) not null,
   `dataCadastro` DATETIME DEFAULT (CURRENT_TIMESTAMP),
   `cep`varchar(100),
@@ -43,8 +44,8 @@ drop table if exists `logger`;
   `fk_idUsuario` INT NOT NULL,
 	constraint `fk_paciente_usuario` FOREIGN KEY (`fk_idUsuario`) REFERENCES usuario(`idUsuario`),
     constraint `chk_paciente_statusPagamento` check (`statusPagamento` in ('Adimplente', 'Inadimplente')),
-    -- O mesmo CPF pode ser paciente de profissionais diferentes, mas so uma vez para cada um
-    constraint `uq_paciente_cpf_usuario` unique (`cpf`, `fk_idUsuario`));
+    -- O CPF e unico no sistema: o paciente pertence apenas ao profissional que o cadastrou
+    constraint `uq_paciente_cpf` unique (`cpf`));
       
     create table `consulta` (
   `idConsulta` int primary key auto_increment,
@@ -222,6 +223,20 @@ end %%
 Delimiter ;
 -- Call UpdatePatient(@id, @idUsuario, @nome, @telefone, @cep, @logradouro, @numero, @bairro, @p_statusPagamento);
 
+-- Trigger: o CPF do paciente e imutavel (nenhum update pode altera-lo) --
+drop trigger if exists trg_before_update_paciente_cpf;
+Delimiter %%
+Create trigger trg_before_update_paciente_cpf
+before update on paciente
+for each row
+begin
+	if new.cpf <> old.cpf then
+		signal sqlstate '45000'
+			set message_text = 'O CPF do paciente não pode ser alterado', mysql_errno = 50400;
+	end if;
+end %%
+Delimiter ;
+
 -- Trigger: remove consultas antes de excluir o paciente --
 drop trigger if exists trg_before_delete_paciente;
 Delimiter %%
@@ -270,7 +285,8 @@ Delimiter ;
 -- Cria o paciente (InsertPatient) e a consulta numa unica transacao:
 -- se qualquer etapa falhar (conflito de horario...), nada e gravado.
 -- Se o CPF ja e paciente do usuario, reaproveita o paciente (UpdatePatient) em vez de criar outro:
--- assim o mesmo paciente pode ter varias consultas.
+-- assim o mesmo paciente pode ter varias consultas. O CPF e unico no sistema: se ja for paciente
+-- de outro profissional, a consulta e recusada.
 drop procedure if exists InsertConsultation;
 Delimiter %%
 Create procedure InsertConsultation(
@@ -282,6 +298,7 @@ Create procedure InsertConsultation(
 begin
 	declare v_conflito int;
 	declare v_valorFinalConsulta DECIMAL(10,2);
+	declare v_idUsuarioDono int;
 
 	-- Qualquer erro: desfaz o paciente/consulta ja inseridos e repassa o erro original para a API
 	declare exit handler for sqlexception
@@ -304,13 +321,18 @@ begin
 			set message_text = 'Conflito de horario com outra consulta', mysql_errno = 50409;
 	end if;
 
-	-- 2. Paciente do usuario logado: se o CPF ja esta cadastrado para ele, reaproveita o paciente
-	--    (atualizando nome, telefone, CEP, endereco e situacao com os dados enviados); senao, cria um novo
+	-- 2. O CPF e unico no sistema. Se ja esta cadastrado para o usuario logado, reaproveita o paciente
+	--    (atualizando nome, telefone, CEP, endereco e situacao com os dados enviados); se pertence a
+	--    outro profissional, recusa; senao, cria um novo
 	set p_idPaciente = null;
-	select idPaciente into p_idPaciente
+	select idPaciente, fk_idUsuario into p_idPaciente, v_idUsuarioDono
 	from paciente
-	where cpf = p_cpf
-	  and fk_idUsuario = p_fkidUsuario;
+	where cpf = p_cpf;
+
+	if p_idPaciente is not null and v_idUsuarioDono <> p_fkidUsuario then
+		signal sqlstate '45000'
+			set message_text = 'CPF já cadastrado para outro profissional', mysql_errno = 50409;
+	end if;
 
 	if p_idPaciente is null then
 		call InsertPatient(p_nome, p_telefone, p_cpf, p_cep, p_logradouro, p_numero, p_bairro, p_statusPagamento, p_fkidUsuario, p_idPaciente);

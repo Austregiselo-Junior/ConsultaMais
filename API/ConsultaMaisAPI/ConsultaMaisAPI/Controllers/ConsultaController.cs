@@ -53,6 +53,7 @@ namespace ConsultaMaisAPI.Controllers
         /// <summary>
         /// Cadastro em lote: cada item cria uma consulta (mesma procedure do POST /Consulta); o paciente é
         /// reaproveitado se o CPF já for paciente do usuário, então o lote pode ter várias consultas do mesmo paciente.
+        /// O CPF é único no sistema: o item com CPF de paciente de outro profissional é recusado.
         /// Cada item roda na própria transação: um item recusado (conflito de horário...)
         /// não desfaz os outros. A resposta informa o resultado de cada posição da lista.
         /// </summary>

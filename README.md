@@ -107,12 +107,14 @@ O script [DB/ScriptConsultaMais.sql](DB/ScriptConsultaMais.sql) cria o banco **`
 
 Para um banco já existente, sem apagar os dados, [DB/Migracao_EnderecoPaciente.sql](DB/Migracao_EnderecoPaciente.sql) adiciona as colunas de endereço do paciente (depois, rode de novo as procedures alteradas, conforme o comentário do arquivo).
 
+[DB/Migracao_CpfPacienteUnico.sql](DB/Migracao_CpfPacienteUnico.sql) torna o CPF do paciente único no sistema inteiro (independente do profissional) e imutável (trigger `trg_before_update_paciente_cpf`); depois, rode de novo a procedure `InsertConsultation`.
+
 ### Tabelas
 
 | Tabela | Descrição |
 | --- | --- |
 | `usuario` | Profissionais do sistema. Senha armazenada como hash PBKDF2 com salt, gerado pela API; guarda também o código de recuperação de senha, sua validade e as tentativas. |
-| `paciente` | Pacientes, vinculados a um usuário (`fk_idUsuario`). CPF único. Endereço opcional: `cep`, `logradouro`, `numero` e `bairro`. |
+| `paciente` | Pacientes, vinculados ao usuário que os cadastrou (`fk_idUsuario`). CPF único no sistema e imutável. Endereço opcional: `cep`, `logradouro`, `numero` e `bairro`. |
 | `consulta` | Consultas com data, duração, dados financeiros (valor, desconto %, custo e valor final) e vínculo com usuário e paciente. |
 | `sessao` | Uma linha por token JWT emitido (`jti`), com expiração e indicador de revogação. |
 | `logger` | Log de auditoria (logins, falhas de login, exclusões, trocas de senha etc.). |
@@ -125,7 +127,7 @@ Para um banco já existente, sem apagar os dados, [DB/Migracao_EnderecoPaciente.
 | Paciente | `InsertPatient` (chamada por `InsertConsultation`), `UpdatePatient` (chamada por `UpdateConsultationById`), `SetPatientPaymentStatus`, `DeletePatient` |
 | Consulta | `InsertConsultation`, `UpdateConsultationById`, `DeleteConsultation`, `GetAllConsultationsTable`, `GetAllConsultationDetail`, `GetConsultationFinalValue` |
 
-`InsertConsultation` recebe os dados do paciente e da consulta e, numa única transação, verifica conflito de horário, chama `InsertPatient`, insere a consulta e calcula o valor final (`GetConsultationFinalValue`). Se qualquer etapa falhar (CPF já cadastrado, conflito de horário etc.), a transação é desfeita e o erro original é repassado à API.
+`InsertConsultation` recebe os dados do paciente e da consulta e, numa única transação, verifica conflito de horário, reaproveita o paciente se o CPF já for do usuário (recusa se for paciente de outro profissional) ou chama `InsertPatient`, insere a consulta e calcula o valor final (`GetConsultationFinalValue`). Se qualquer etapa falhar (CPF já cadastrado, conflito de horário etc.), a transação é desfeita e o erro original é repassado à API.
 
 `UpdateConsultationById` segue o mesmo modelo na edição: valida data passada e conflito de horário, chama `UpdatePatient` para o paciente da consulta, atualiza a consulta e recalcula o valor final, tudo na mesma transação.
 | Autenticação | `GetLoginByCpf`, `RegisterLoginFailure`, `Login`, `ValidateSession`, `Logout`, `RecoverPassword`, `CheckRecoveryCode`, `UpdatePassword` |
