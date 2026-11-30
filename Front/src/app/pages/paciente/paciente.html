@@ -37,13 +37,13 @@
       <tbody (scroll)="fecharMenuStatus()">
         @for (paciente of pacientesFiltrados(); track paciente.idConsulta; let par = $even) {
         <tr [class]="par ? 'bg-light' : 'bg-white'">
-          <td>{{ paciente.nome }}</td>
-          <td>{{ paciente.telefone }}</td>
-          <td>
+          <td data-label="Paciente">{{ paciente.nome }}</td>
+          <td data-label="Telefone">{{ paciente.telefone }}</td>
+          <td data-label="Data da consulta">
             {{ paciente.dataConsulta | date: 'dd/MM/yyyy' }} às
             {{ paciente.dataConsulta | date: 'HH:mm' }}
           </td>
-          <td>
+          <td data-label="Pagamento">
             <!-- Abre o flyout para trocar entre Adimplente e Inadimplente -->
             @let status = opcaoStatus(paciente.statusPagamento);
             <button type="button" class="btn btn-sm botao-status"
@@ -60,7 +60,7 @@
               <i class="bi bi-chevron-down ms-1 small"></i>
             </button>
           </td>
-          <td>
+          <td data-label="Ações">
             <button type="button" class="btn GenericButton me-2" (click)="handleDetalhesClick(paciente)">
               Detalhes
             </button>
@@ -200,7 +200,7 @@
     <app-modal titulo="Detalhes da Consulta" (fechar)="pacienteDetalhes.set(null)">
       <p><strong>Nome:</strong> {{ detalhes.nome }}</p>
       <p><strong>Telefone:</strong> {{ detalhes.telefone }}</p>
-      <p><strong>CPF:</strong> {{ detalhes.cpf }}</p>
+      <p><strong>CPF:</strong> {{ formatarCpf(detalhes.cpf) }}</p>
       <p><strong>CEP:</strong> {{ detalhes.cep || '-' }}</p>
       <p><strong>Logradouro:</strong> {{ detalhes.logradouro || '-' }}</p>
       <p><strong>Número:</strong> {{ detalhes.numero || '-' }}</p>

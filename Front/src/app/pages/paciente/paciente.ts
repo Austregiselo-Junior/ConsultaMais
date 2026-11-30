@@ -317,10 +317,12 @@ export class PacientePage implements OnInit {
   protected handleEditClick(linha: PacienteLinha): void {
     this.erro.set(null);
     this.carregarCompleto(linha).subscribe({
-      // datetime-local só aceita yyyy-MM-ddTHH:mm
+      // datetime-local só aceita yyyy-MM-ddTHH:mm. O CPF aparece formatado no campo bloqueado
+      // (a edição não envia o CPF para a API, então a máscara não chega ao banco)
       next: (paciente) =>
         this.pacienteEditando.set({
           ...paciente,
+          cpf: formatarCpf(paciente.cpf),
           dataConsulta: paciente.dataConsulta?.slice(0, 16) ?? '',
         }),
       error: (err) => {
@@ -380,7 +382,10 @@ export class PacientePage implements OnInit {
       return;
     }
     const botao = (evento.currentTarget as HTMLElement).getBoundingClientRect();
-    this.menuStatus.set({ linha, top: botao.bottom + 4, left: botao.left });
+    // No celular o botão fica encostado na direita: alinha o menu para não passar da borda da tela
+    const larguraMenu = 200; // min-width do .menu-status (12rem) + margem
+    const left = Math.max(8, Math.min(botao.left, window.innerWidth - larguraMenu - 8));
+    this.menuStatus.set({ linha, top: botao.bottom + 4, left });
   }
 
   protected fecharMenuStatus(): void {

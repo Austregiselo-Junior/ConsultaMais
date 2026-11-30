@@ -1,9 +1,13 @@
  -- Projeto: Consulta Mais
  -- Discentes: Austregíselo Junior
  
+  -- Conjunto de caracteres da sessao: sem isto, o MySQL do Docker (docker-entrypoint-initdb.d) le o arquivo
+  -- como latin1 e os textos acentuados das procedures (mensagens de erro) ficam corrompidos.
+SET NAMES utf8mb4;
+
   -- Criando banco de dados e tabelas
 drop database IF EXISTS ConsultaMais;
-CREATE DATABASE IF NOT EXISTS ConsultaMais;
+CREATE DATABASE IF NOT EXISTS ConsultaMais CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 USE ConsultaMais;
 
 -- Codigos de erro dos SIGNALs (MYSQL_ERRNO), convertidos em status HTTP pela API (MySqlExceptionHandler):
@@ -177,7 +181,7 @@ begin
 
 	if v_existe = 0 then
 		signal sqlstate '45000'
-			set message_text = 'Usuario nao encontrado', mysql_errno = 50404;
+			set message_text = 'Usuário não encontrado', mysql_errno = 50404;
 	end if;
 
 	-- A trigger trg_before_delete_usuario remove consultas e pacientes
@@ -269,7 +273,7 @@ begin
 
 	if v_existe = 0 then
 		signal sqlstate '45000'
-			set message_text = 'Paciente nao encontrado', mysql_errno = 50404;
+			set message_text = 'Paciente não encontrado', mysql_errno = 50404;
 	end if;
 
 	-- A trigger trg_before_delete_paciente remove consultas do paciente
@@ -318,7 +322,7 @@ begin
 
 	if v_conflito > 0 then
 		signal sqlstate '45000'
-			set message_text = 'Conflito de horario com outra consulta', mysql_errno = 50409;
+			set message_text = 'Conflito de horário com outra consulta', mysql_errno = 50409;
 	end if;
 
 	-- 2. O CPF e unico no sistema. Se ja esta cadastrado para o usuario logado, reaproveita o paciente
@@ -395,13 +399,13 @@ begin
 
 	if v_idUsuario is null then
 		signal sqlstate '45000'
-			set message_text = 'Consulta nao encontrada', mysql_errno = 50404;
+			set message_text = 'Consulta não encontrada', mysql_errno = 50404;
 	end if;
 
 	-- 2. So valida data passada quando a consulta esta sendo reagendada
 	if p_dataConsulta <> v_dataAtual and p_dataConsulta < now() then
 		signal sqlstate '45000'
-			set message_text = 'Nao e possivel agendar consulta em data passada', mysql_errno = 50400;
+			set message_text = 'Não é possível agendar consulta em data passada', mysql_errno = 50400;
 	end if;
 
 	-- 3. Conflito de horario com outra consulta do mesmo usuario
@@ -414,7 +418,7 @@ begin
 
 	if v_conflito > 0 then
 		signal sqlstate '45000'
-			set message_text = 'Conflito de horario com outra consulta', mysql_errno = 50409;
+			set message_text = 'Conflito de horário com outra consulta', mysql_errno = 50409;
 	end if;
 
 	-- 4. Atualiza o paciente da consulta
@@ -455,7 +459,7 @@ begin
 
 	if v_existe = 0 then
 		signal sqlstate '45000'
-			set message_text = 'Consulta nao encontrada', mysql_errno = 50404;
+			set message_text = 'Consulta não encontrada', mysql_errno = 50404;
 	end if;
 
 	delete from consulta
@@ -731,7 +735,7 @@ begin
 
 	if v_existe = 0 then
 		signal sqlstate '45000'
-			set message_text = 'Consulta nao encontrada', mysql_errno = 50404;
+			set message_text = 'Consulta não encontrada', mysql_errno = 50404;
 	end if;
 
 	select case
@@ -763,7 +767,7 @@ begin
 
 	if v_existe = 0 then
 		signal sqlstate '45000'
-			set message_text = 'Paciente nao encontrado', mysql_errno = 50404;
+			set message_text = 'Paciente não encontrado', mysql_errno = 50404;
 	end if;
 
 	update paciente
@@ -786,7 +790,7 @@ Create procedure GetConsultationsByPeriod(in p_idUsuario int, in p_inicio date, 
 begin
 	if p_inicio is not null and p_fim is not null and p_inicio > p_fim then
 		signal sqlstate '45000'
-			set message_text = 'A data inicial deve ser anterior ou igual a data final', mysql_errno = 50400;
+			set message_text = 'A data inicial deve ser anterior ou igual à data final', mysql_errno = 50400;
 	end if;
 
 	select c.dataConsulta, c.valorFinalConsulta, c.custoConsulta
@@ -847,7 +851,7 @@ Create procedure CreateInvite(in p_email varchar(100), in p_token varchar(64), i
 begin
 	if exists (select 1 from usuario where email = p_email) then
 		signal sqlstate '45000'
-			set message_text = 'Ja existe um usuario com este e-mail', mysql_errno = 50409;
+			set message_text = 'Já existe um usuário com este e-mail', mysql_errno = 50409;
 	end if;
 
 	update convite
@@ -881,7 +885,7 @@ begin
 
 	if v_email is null then
 		signal sqlstate '45000'
-			set message_text = 'Convite invalido ou expirado', mysql_errno = 50404;
+			set message_text = 'Convite inválido ou expirado', mysql_errno = 50404;
 	end if;
 
 	select v_email as email;
@@ -918,7 +922,7 @@ begin
 
 	if v_idConvite is null then
 		signal sqlstate '45000'
-			set message_text = 'Convite invalido ou expirado', mysql_errno = 50404;
+			set message_text = 'Convite inválido ou expirado', mysql_errno = 50404;
 	end if;
 
 	call InsertUser(p_cpf, p_senha, p_nome, p_telefone, v_email, p_idUsuario);

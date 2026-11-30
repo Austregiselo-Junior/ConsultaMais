@@ -184,3 +184,65 @@
   z-index: 1060;
   min-width: 12rem;
 }
+
+/* Celular (até 767px): a tabela vira uma lista de cartões, um por consulta, com o nome
+   de cada campo (data-label) à esquerda e o valor à direita. Sem isso, a coluna de ações
+   (330px) ocupava quase toda a tela e as outras colunas ficavam sobrepostas. */
+@media (max-width: 767.98px) {
+  .conteudo-pagina {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  .GenericTable thead {
+    display: none;
+  }
+
+  .GenericTable tbody tr {
+    display: block;
+    table-layout: auto;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid #dee2e6;
+  }
+
+  .GenericTable tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .GenericTable tbody td,
+  .GenericTable tbody td:last-child {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    width: auto;
+    padding: 0.35rem 0;
+    border: 0;
+    text-align: right;
+  }
+
+  .GenericTable tbody td::before {
+    content: attr(data-label);
+    font-weight: 600;
+    text-align: left;
+  }
+
+  /* Ações: os 3 botões ocupam a linha inteira e quebram se não couberem */
+  .GenericTable tbody td:last-child {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
+  }
+
+  .GenericTable tbody td:last-child::before {
+    flex-basis: 100%;
+  }
+
+  .GenericTable tbody td:last-child .btn {
+    margin-right: 0 !important;
+  }
+
+  .botao-status {
+    min-width: 0;
+  }
+}
