@@ -9,7 +9,7 @@ import { mensagemDeErro } from '../../utils/mensagem-erro';
 type EstadoConvite = 'verificando' | 'valido' | 'invalido';
 
 /**
- * Cadastro de novo usuário (fisioterapeuta), somente por convite.
+ * Cadastro de novo usuário (profissional autônomo da área da saúde), somente por convite.
  * A pessoa recebe por e-mail o link /cadastro?convite=TOKEN; sem um convite válido o formulário não aparece.
  */
 @Component({
