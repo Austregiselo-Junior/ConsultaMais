@@ -1,8 +1,8 @@
-# Consulta+ — Sistema de Gestão para Fisioterapeutas
+# Consulta+ — Gestão de Horário e Controle Financeiro para Profissionais Autônomos da Saúde
 
 Projeto final da Pós-Graduação em Desenvolvimento Web Full Stack.
 
-O **Consulta+** é um sistema web para fisioterapeutas gerenciarem seus **pacientes** e **consultas** (agendamento, reagendamento e controle de pagamento). Cada profissional tem sua própria conta e acessa apenas os dados que cadastrou.
+O **Consulta+** é um software web de **gestão de horário** e **controle financeiro** para profissionais autônomos da área da saúde, de qualquer especialidade. Com ele, o profissional gerencia seus **pacientes** e **consultas** (agendamento, reagendamento, conflito de horários e controle de pagamentos e descontos). Cada profissional tem sua própria conta e acessa apenas os dados que cadastrou.
 
 **Autor:** Austregíselo Junior
 
@@ -78,7 +78,7 @@ O **Consulta+** é um sistema web para fisioterapeutas gerenciarem seus **pacien
 
 ### Conta e acesso
 
-- Cadastro de usuário (fisioterapeuta) com validação de CPF.
+- Cadastro de usuário (profissional de saúde) com validação de CPF.
 - Login com CPF e senha, gerando um token JWT com validade configurável.
 - Logout com revogação imediata do token.
 - Recuperação de senha em duas etapas: código de 6 dígitos enviado por e-mail, com expiração e limite de 5 tentativas.
