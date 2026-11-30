@@ -105,10 +105,6 @@ O **Consulta+** é um software web de **gestão de horário** e **controle finan
 
 O script [DB/ScriptConsultaMais.sql](DB/ScriptConsultaMais.sql) cria o banco **`ConsultaMais`** do zero (as tabelas existentes são apagadas e recriadas).
 
-Para um banco já existente, sem apagar os dados, [DB/Migracao_EnderecoPaciente.sql](DB/Migracao_EnderecoPaciente.sql) adiciona as colunas de endereço do paciente (depois, rode de novo as procedures alteradas, conforme o comentário do arquivo).
-
-[DB/Migracao_CpfPacienteUnico.sql](DB/Migracao_CpfPacienteUnico.sql) torna o CPF do paciente único no sistema inteiro (independente do profissional) e imutável (trigger `trg_before_update_paciente_cpf`); depois, rode de novo a procedure `InsertConsultation`.
-
 ### Tabelas
 
 | Tabela | Descrição |
