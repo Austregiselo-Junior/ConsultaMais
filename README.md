@@ -1,6 +1,6 @@
 # Consulta+ — Gestão de Horário e Controle Financeiro para Profissionais Autônomos da Saúde
 
-Projeto final da Pós-Graduação em Desenvolvimento Web Full Stack.
+Projeto final da Graduação em Análise e Desenvolvimento de Sistemas.
 
 O **Consulta+** é um software web de **gestão de horário** e **controle financeiro** para profissionais autônomos da área da saúde, de qualquer especialidade. Com ele, o profissional gerencia seus **pacientes** e **consultas** (agendamento, reagendamento, conflito de horários, controle de pagamentos e descontos e gráfico de receita), e os pacientes recebem um **lembrete por WhatsApp** no dia anterior à consulta. Cada profissional tem sua própria conta e acessa apenas os dados que cadastrou.
 
