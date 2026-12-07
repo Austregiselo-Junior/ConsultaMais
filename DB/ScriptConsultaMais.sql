@@ -13,6 +13,8 @@ USE ConsultaMais;
 -- Codigos de erro dos SIGNALs (MYSQL_ERRNO), convertidos em status HTTP pela API (MySqlExceptionHandler):
 --   50400 = requisicao invalida (400), 50404 = registro nao encontrado (404), 50409 = conflito (409): horario ocupado ou CPF de paciente de outro profissional
 
+drop table if exists `sessaoDeveloper`;
+drop table if exists `developer`;
 drop table if exists `convite`;
 drop table if exists `sessao`;
 drop table if exists `consulta`;
@@ -63,6 +65,10 @@ drop table if exists `logger`;
   `diaVencimento` TINYINT UNSIGNED NOT NULL,
   -- Lembrete de WhatsApp enviado no dia anterior (volta a 0 quando a consulta e remarcada)
   `lembreteEnviado` BOOLEAN NOT NULL DEFAULT FALSE,
+  -- Confirmacao do paciente pelo link do lembrete (volta a 'confirmacaoPendente' quando a consulta e remarcada)
+  `confirmacaoConsulta` varchar(20) NOT NULL DEFAULT 'confirmacaoPendente',
+  -- Token do link de confirmacao, guardado so como SHA2 (o token em texto vai apenas na mensagem do WhatsApp)
+  `tokenConfirmacaoHash` char(64) NULL,
   `fk_idUsuario` INT NOT NULL,
   `fk_idPaciente` INT NOT NULL,
 	constraint `fk_consulta_usuario` FOREIGN KEY (`fk_idUsuario`) REFERENCES usuario(`idUsuario`),
@@ -72,7 +78,9 @@ drop table if exists `logger`;
     constraint `chk_consulta_valorDesconto` check (`valorDesconto` between 0 and 100),
     constraint `chk_consulta_valorFinalConsulta` check (`valorFinalConsulta` >=0),
     constraint `chk_consulta_custoConsulta` check (`custoConsulta` >=0),
-    constraint `chk_consulta_diaVencimento` check (`diaVencimento` between 1 and 30));
+    constraint `chk_consulta_diaVencimento` check (`diaVencimento` between 1 and 30),
+    constraint `chk_consulta_confirmacaoConsulta` check (`confirmacaoConsulta` in ('confirmacaoPendente', 'confirmado')),
+    constraint `uq_consulta_tokenConfirmacaoHash` unique (`tokenConfirmacaoHash`));
     
 	create table `logger`(
    `idlog` INT PRIMARY KEY AUTO_INCREMENT,
@@ -96,6 +104,24 @@ drop table if exists `logger`;
   `dataCriacao` DATETIME DEFAULT (CURRENT_TIMESTAMP),
   `expiraEm` DATETIME NOT NULL,
   `usadoEm` DATETIME NULL);
+
+    -- Desenvolvedor: conta separada dos usuarios (profissionais), usada so para gerar convites pela API.
+    -- Criada pelo terminal (dotnet run -- criar-developer); a senha e um hash da API, nunca texto puro.
+    create table `developer` (
+  `idDeveloper` int primary key auto_increment,
+  `login` varchar(50) not null unique,
+  `senha` varchar(255) not null,
+  `dataCadastro` DATETIME DEFAULT (CURRENT_TIMESTAMP));
+
+    -- Sessoes (tokens JWT) do desenvolvedor: mesma regra da tabela `sessao`, mas ligadas a `developer`
+    create table `sessaoDeveloper` (
+  `idSessao` int primary key auto_increment,
+  `jti` varchar(36) not null unique,
+  `fk_idDeveloper` INT NOT NULL,
+  `dataCriacao` DATETIME DEFAULT (CURRENT_TIMESTAMP),
+  `expiraEm` DATETIME NOT NULL,
+  `revogada` BOOLEAN NOT NULL DEFAULT FALSE,
+	constraint `fk_sessaoDeveloper_developer` FOREIGN KEY (`fk_idDeveloper`) REFERENCES developer(`idDeveloper`));
 
 																					-- CRUD de Usuario --
 -- Adicionar usuario -- 
@@ -430,7 +456,10 @@ begin
 			valorConsulta = p_valorConsulta, valorDesconto = p_valorDesconto,
 			custoConsulta = p_custoConsulta, diaVencimento = p_diaVencimento,
 			-- Remarcou: o lembrete de WhatsApp precisa ser enviado de novo para a nova data
-			lembreteEnviado = if(p_dataConsulta <> v_dataAtual, false, lembreteEnviado)
+			lembreteEnviado = if(p_dataConsulta <> v_dataAtual, false, lembreteEnviado),
+			-- Remarcou: o paciente precisa confirmar de novo e o link antigo deixa de valer
+			confirmacaoConsulta = if(p_dataConsulta <> v_dataAtual, 'confirmacaoPendente', confirmacaoConsulta),
+			tokenConfirmacaoHash = if(p_dataConsulta <> v_dataAtual, null, tokenConfirmacaoHash)
 		where idConsulta = p_idConsulta;
 
 	-- 6. Recalcula o valor final com os novos valores (nao vem do usuario)
@@ -467,6 +496,17 @@ begin
 end %%
 Delimiter ;
 -- Call DeleteConsultation(@id, @idUsuario);
+
+-- Deletar TODAS as consultas (de todos os usuarios); usada so pela rota DELETE /Consulta/DeleteALL (apenas em Development) --
+drop procedure if exists DeleteAllConsultations;
+Delimiter %%
+Create procedure DeleteAllConsultations(out p_total int)
+begin
+	delete from consulta;
+	set p_total = row_count();
+end %%
+Delimiter ;
+-- Call DeleteAllConsultations(@total);
 
 
 																						-- Fluxos --
@@ -515,16 +555,22 @@ Delimiter ;
 -- Call Login(@idUsuario, @jti, @minutos);
 
 -- Validar sessao --
--- Chamado pela API a cada requisicao autenticada: devolve 1 se o token ainda vale, 0 se nao
+-- Chamado pela API a cada requisicao autenticada: devolve 1 se o token ainda vale, 0 se nao.
+-- Vale para os tokens de usuario (sessao) e de desenvolvedor (sessaoDeveloper).
 drop procedure if exists ValidateSession;
 Delimiter %%
 Create procedure ValidateSession(in p_jti varchar(36))
 begin
-	select count(*)
-	from sessao
-	where jti = p_jti
-	  and revogada = false
-	  and expiraEm > now();
+	select (select count(*)
+	        from sessao
+	        where jti = p_jti
+	          and revogada = false
+	          and expiraEm > now())
+	     + (select count(*)
+	        from sessaoDeveloper
+	        where jti = p_jti
+	          and revogada = false
+	          and expiraEm > now());
 end %%
 Delimiter ;
 -- Call ValidateSession(@jti);
@@ -693,7 +739,7 @@ drop procedure if exists GetAllConsultationsTable;
 Delimiter %%
 Create procedure GetAllConsultationsTable(in p_idUsuario int)
 begin
-	select c.idConsulta, p.idPaciente, p.nome, p.telefone, p.cpf, c.dataConsulta, p.statusPagamento
+	select c.idConsulta, p.idPaciente, p.nome, p.telefone, p.cpf, c.dataConsulta, p.statusPagamento, c.confirmacaoConsulta
 	from consulta c
 	inner join paciente p on p.idPaciente = c.fk_idPaciente
 	where c.fk_idUsuario = p_idUsuario
@@ -707,7 +753,7 @@ drop procedure if exists GetAllConsultationDetail;
 Delimiter %%
 Create procedure GetAllConsultationDetail(in p_idUsuario int)
 begin
-	select c.idConsulta, p.idPaciente, p.nome, p.telefone, p.cpf, p.cep, p.logradouro, p.numero, p.bairro, c.dataConsulta, c.duracaoMinutos, p.statusPagamento, c.categoria, c.valorConsulta, c.valorDesconto, c.valorFinalConsulta, c.custoConsulta, c.diaVencimento
+	select c.idConsulta, p.idPaciente, p.nome, p.telefone, p.cpf, p.cep, p.logradouro, p.numero, p.bairro, c.dataConsulta, c.duracaoMinutos, p.statusPagamento, c.categoria, c.valorConsulta, c.valorDesconto, c.valorFinalConsulta, c.custoConsulta, c.diaVencimento, c.confirmacaoConsulta
 	from consulta c
 	inner join paciente p on p.idPaciente = c.fk_idPaciente
 	where c.fk_idUsuario = p_idUsuario
@@ -839,6 +885,71 @@ Delimiter ;
 -- Call MarkReminderSent(@idConsulta);
 
 
+																					-- Confirmacao de consulta (link do lembrete) --
+-- Banco ja existente (sem recriar as tabelas):
+-- ALTER TABLE consulta
+--   ADD COLUMN confirmacaoConsulta varchar(20) NOT NULL DEFAULT 'confirmacaoPendente' AFTER lembreteEnviado,
+--   ADD COLUMN tokenConfirmacaoHash char(64) NULL AFTER confirmacaoConsulta,
+--   ADD CONSTRAINT chk_consulta_confirmacaoConsulta CHECK (confirmacaoConsulta in ('confirmacaoPendente', 'confirmado')),
+--   ADD CONSTRAINT uq_consulta_tokenConfirmacaoHash UNIQUE (tokenConfirmacaoHash);
+-- Depois rode de novo as procedures UpdateConsultationById, GetAllConsultationsTable, GetAllConsultationDetail e as duas abaixo.
+
+-- Gravar token de confirmacao --
+-- Chamada pelo LembreteConsultaWorker antes de enviar o WhatsApp: cada envio gera um token novo (o anterior deixa de valer).
+drop procedure if exists SetConfirmationToken;
+Delimiter %%
+Create procedure SetConfirmationToken(in p_idConsulta int, in p_token varchar(64))
+begin
+	update consulta
+		set tokenConfirmacaoHash = SHA2(p_token, 256)
+		where idConsulta = p_idConsulta;
+end %%
+Delimiter ;
+-- Call SetConfirmationToken(@idConsulta, @token);
+
+-- Confirmar consulta pelo link --
+-- Chamada pela pagina publica /confirmar (sem login). So vale para consulta futura.
+-- Clicar de novo no link nao da erro: devolve jaConfirmada = 1.
+drop procedure if exists ConfirmConsultation;
+Delimiter %%
+Create procedure ConfirmConsultation(in p_token varchar(64))
+begin
+	declare v_idConsulta int;
+	declare v_confirmacao varchar(20);
+
+	select idConsulta, confirmacaoConsulta
+	into v_idConsulta, v_confirmacao
+	from consulta
+	where tokenConfirmacaoHash = SHA2(p_token, 256)
+	  and dataConsulta > now();
+
+	if v_idConsulta is null then
+		signal sqlstate '45000'
+			set message_text = 'Link de confirmação inválido ou expirado', mysql_errno = 50404;
+	end if;
+
+	if v_confirmacao <> 'confirmado' then
+		update consulta
+			set confirmacaoConsulta = 'confirmado'
+			where idConsulta = v_idConsulta;
+
+		insert into logger (mensagem)
+		values (concat('Consulta ', v_idConsulta, ' confirmada pelo paciente'));
+	end if;
+
+	select c.idConsulta, c.fk_idUsuario as idUsuario,
+	       substring_index(trim(p.nome), ' ', 1) as paciente,
+	       c.dataConsulta, u.nome as nomeProfissional,
+	       (v_confirmacao = 'confirmado') as jaConfirmada
+	from consulta c
+	inner join paciente p on p.idPaciente = c.fk_idPaciente
+	inner join usuario u on u.idUsuario = c.fk_idUsuario
+	where c.idConsulta = v_idConsulta;
+end %%
+Delimiter ;
+-- Call ConfirmConsultation(@token);
+
+
 																					-- Convite de cadastro --
 -- Banco ja existente (sem recriar as tabelas): rode o create table `convite` acima e as procedures abaixo.
 
@@ -938,3 +1049,82 @@ begin
 end %%
 Delimiter ;
 -- Call RegisterUserByInvite(@token, @cpf, @senha, @nome, @telefone, @idUsuario);
+
+
+																					-- Desenvolvedor --
+-- Banco ja existente (sem recriar as tabelas): rode os create table `developer` e `sessaoDeveloper` acima,
+-- a procedure ValidateSession (atualizada para aceitar os dois tipos de sessao) e as procedures abaixo.
+
+-- Criar desenvolvedor --
+-- Chamada pelo comando "dotnet run -- criar-developer" (so quem tem acesso ao terminal). A senha chega com hash.
+drop procedure if exists InsertDeveloper;
+Delimiter %%
+Create procedure InsertDeveloper(in p_login varchar(50), in p_senha varchar(255), out p_idDeveloper int)
+begin
+	if exists (select 1 from developer where login = p_login) then
+		signal sqlstate '45000'
+			set message_text = 'Já existe um desenvolvedor com este login', mysql_errno = 50409;
+	end if;
+
+	insert into developer (login, senha)
+	values (p_login, p_senha);
+
+	set p_idDeveloper = last_insert_id();
+
+	insert into logger (mensagem)
+	values (concat('Desenvolvedor ', p_login, ' criado'));
+end %%
+Delimiter ;
+-- Call InsertDeveloper(@login, @senhaHash, @idDeveloper);
+
+-- Login do desenvolvedor --
+-- Mesmo fluxo do login de usuario: a API confere o hash da senha e, se confere, abre a sessao.
+drop procedure if exists GetDeveloperLogin;
+Delimiter %%
+Create procedure GetDeveloperLogin(in p_login varchar(50))
+begin
+	select idDeveloper, login, senha
+	from developer
+	where login = p_login;
+end %%
+Delimiter ;
+-- Call GetDeveloperLogin(@login);
+
+drop procedure if exists RegisterDeveloperLoginFailure;
+Delimiter %%
+Create procedure RegisterDeveloperLoginFailure(in p_login varchar(50))
+begin
+	insert into logger (mensagem)
+	values (concat('Falha de login do desenvolvedor ', p_login));
+end %%
+Delimiter ;
+-- Call RegisterDeveloperLoginFailure(@login);
+
+drop procedure if exists DeveloperLogin;
+Delimiter %%
+Create procedure DeveloperLogin(in p_idDeveloper int, in p_jti varchar(36), in p_minutos int)
+begin
+	delete from sessaoDeveloper
+	where fk_idDeveloper = p_idDeveloper
+	  and (revogada = true or expiraEm < now());
+
+	insert into sessaoDeveloper (jti, fk_idDeveloper, expiraEm)
+	values (p_jti, p_idDeveloper, date_add(now(), interval p_minutos minute));
+
+	insert into logger (mensagem)
+	values (concat('Login do desenvolvedor ', p_idDeveloper));
+end %%
+Delimiter ;
+-- Call DeveloperLogin(@idDeveloper, @jti, @minutos);
+
+-- Logout do desenvolvedor --
+drop procedure if exists DeveloperLogout;
+Delimiter %%
+Create procedure DeveloperLogout(in p_jti varchar(36))
+begin
+	update sessaoDeveloper
+		set revogada = true
+		where jti = p_jti;
+end %%
+Delimiter ;
+-- Call DeveloperLogout(@jti);

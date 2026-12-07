@@ -28,6 +28,24 @@ namespace ConsultaMaisAPI.Services.Token
                 new Claim(JwtRegisteredClaimNames.Email, usuario.Email)
             };
 
+            return Assinar(claims, expiraEm);
+        }
+
+        public string GenerateDeveloperToken(int idDeveloper, string login, string jti, DateTime expiraEm)
+        {
+            var claims = new[]
+            {
+                new Claim(JwtRegisteredClaimNames.Sub, idDeveloper.ToString()),
+                new Claim(JwtRegisteredClaimNames.Jti, jti),
+                new Claim(JwtRegisteredClaimNames.Name, login),
+                new Claim(Politicas.ClaimTipo, Politicas.TipoDeveloper)
+            };
+
+            return Assinar(claims, expiraEm);
+        }
+
+        private string Assinar(Claim[] claims, DateTime expiraEm)
+        {
             var chave = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_settings.Key));
 
             var token = new JwtSecurityToken(

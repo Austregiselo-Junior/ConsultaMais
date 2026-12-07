@@ -71,7 +71,7 @@ namespace ConsultaMaisAPI.Cli
         }
 
         /// <summary>Lê a senha sem mostrar o que é digitado na tela.</summary>
-        private static string LerSenha(string campo)
+        internal static string LerSenha(string campo)
         {
             Console.Write($"{campo}: ");
             if (Console.IsInputRedirected)

@@ -17,5 +17,8 @@ namespace ConsultaMaisAPI.DTOs.Response
 
         /// <summary>Calculado pelo banco (GetConsultationFinalValue) ao inserir/atualizar a consulta.</summary>
         public decimal? ValorFinalConsulta { get; set; }
+
+        /// <summary>'confirmacaoPendente' ou 'confirmado'; só o paciente altera (pelo link do lembrete).</summary>
+        public string ConfirmacaoConsulta { get; set; } = string.Empty;
     }
 }

@@ -5,6 +5,7 @@ using ConsultaMaisAPI.Repositories;
 using ConsultaMaisAPI.Repositories.Interfaces;
 using ConsultaMaisAPI.Services.Email;
 using ConsultaMaisAPI.Services.FinancialAnalysis;
+using ConsultaMaisAPI.Hubs;
 using ConsultaMaisAPI.Services.IA;
 using ConsultaMaisAPI.Services.Interfaces;
 using ConsultaMaisAPI.Services.Lembrete;
@@ -15,6 +16,7 @@ using ConsultaMaisAPI.Services.ViaCep;
 using ConsultaMaisAPI.Services.WhatsApp;
 using Dapper;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -31,7 +33,8 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowOrigin", policy =>
     {
-        policy.WithOrigins(origensCors).AllowAnyHeader().AllowAnyMethod();
+        // AllowCredentials: exigido pelo SignalR (tempo real da tela de consultas) no desenvolvimento
+        policy.WithOrigins(origensCors).AllowAnyHeader().AllowAnyMethod().AllowCredentials();
     });
 });
 
@@ -111,6 +114,15 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
         options.Events = new JwtBearerEvents
         {
+            // WebSocket não envia o header Authorization: o cliente do SignalR manda o token em ?access_token=.
+            // Só é aceito na rota do hub, para o token não aparecer em URLs das outras rotas.
+            OnMessageReceived = context =>
+            {
+                var token = context.Request.Query["access_token"];
+                if (!string.IsNullOrEmpty(token) && context.HttpContext.Request.Path.StartsWithSegments(ConsultaHub.Rota))
+                    context.Token = token;
+                return Task.CompletedTask;
+            },
             OnTokenValidated = async context =>
             {
                 var authRepository = context.HttpContext.RequestServices.GetRequiredService<IAuthRepository>();
@@ -119,7 +131,21 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             }
         };
     });
-builder.Services.AddAuthorization();
+// [Authorize] comum: só tokens de usuário (o token de desenvolvedor é recusado com 403).
+// [Authorize(Policy = Politicas.Developer)]: só o token de desenvolvedor (POST /Usuario/convite, POST /Developer/logout).
+builder.Services.AddAuthorization(options =>
+{
+    options.DefaultPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .RequireAssertion(context => !context.User.EhDeveloper())
+        .Build();
+    options.AddPolicy(Politicas.Developer, policy => policy
+        .RequireAuthenticatedUser()
+        .RequireClaim(Politicas.ClaimTipo, Politicas.TipoDeveloper));
+});
+
+// Tempo real: avisa a tela de consultas quando o paciente confirma pelo link (Hubs/ConsultaHub.cs)
+builder.Services.AddSignalR();
 
 // Permite ao Dapper mapear colunas como fk_idUsuario para a propriedade FkIdUsuario
 DefaultTypeMap.MatchNamesWithUnderscores = true;
@@ -131,6 +157,7 @@ builder.Services.AddScoped<IUsuarioRepository, UsuarioRepository>();
 builder.Services.AddScoped<IPacienteRepository, PacienteRepository>();
 builder.Services.AddScoped<IConsultaRepository, ConsultaRepository>();
 builder.Services.AddScoped<IAuthRepository, AuthRepository>();
+builder.Services.AddScoped<IDeveloperRepository, DeveloperRepository>();
 builder.Services.AddTransient<IEmailService, EmailService>();
 builder.Services.AddTransient<ISqlInjectionService, SqlInjectionService>();
 builder.Services.AddSingleton<ITokenService, TokenService>();
@@ -178,6 +205,9 @@ switch (args.FirstOrDefault())
     case CriarUsuarioCommand.Nome:
         Environment.ExitCode = await CriarUsuarioCommand.ExecutarAsync(app.Services);
         return;
+    case CriarDeveloperCommand.Nome:
+        Environment.ExitCode = await CriarDeveloperCommand.ExecutarAsync(app.Services);
+        return;
 }
 
 app.UseForwardedHeaders();
@@ -203,5 +233,6 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHub<ConsultaHub>(ConsultaHub.Rota);
 
 app.Run();

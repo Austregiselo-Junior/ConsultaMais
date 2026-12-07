@@ -165,24 +165,20 @@
   border-bottom: 0;
 }
 
-/* Coluna Pagamento: botão que abre o flyout de situação do pagamento */
-.botao-status {
-  border: 1px solid #dee2e6;
-  background-color: #ffffff;
-  min-width: 9.5rem;
+/* Coluna Confirmação: selo Pendente/Confirmado (muda em tempo real quando o paciente confirma) */
+.badge-confirmacao {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid #ffe69c;
+  border-radius: 1rem;
+  background-color: #fff8e1;
+  transition: background-color 0.3s, border-color 0.3s;
 }
 
-.botao-status:hover,
-.botao-status.aberto {
-  border-color: #196a99;
-  background-color: #f0f6fa;
-}
-
-/* Flyout: position fixed (coordenadas calculadas no componente) para não ser cortado pela rolagem do tbody */
-.menu-status {
-  position: fixed;
-  z-index: 1060;
-  min-width: 12rem;
+.badge-confirmacao.confirmado {
+  border-color: #a3cfbb;
+  background-color: #e8f5ee;
 }
 
 /* Celular (até 767px): a tabela vira uma lista de cartões, um por consulta, com o nome
@@ -241,8 +237,206 @@
   .GenericTable tbody td:last-child .btn {
     margin-right: 0 !important;
   }
+}
 
-  .botao-status {
+/* ---------- Calendário de consultas ---------- */
+
+/* Ocupa o mesmo espaço que a tabela ocupava: estica até o padding-bottom do conteúdo */
+.calendario {
+  flex: 1;
+  min-height: 24rem;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #dee2e6;
+  border-radius: 8px;
+  overflow: hidden;
+  background-color: #ffffff;
+}
+
+/* Cabeçalho escuro, igual ao thead da tabela */
+.calendario-cabecalho {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 0.5rem 1rem;
+  background-color: #212529;
+  color: #ffffff;
+}
+
+.calendario-titulo {
+  margin: 0;
+  min-width: 12rem;
+  font-size: 1.1rem;
+  font-weight: normal;
+  text-align: center;
+}
+
+.calendario-semana {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  border-bottom: 1px solid #dee2e6;
+  background-color: #f8f9fa;
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.calendario-semana > div {
+  padding: 0.35rem 0;
+}
+
+/* As linhas (semanas) dividem a altura livre; grid-template-rows vem do componente */
+.calendario-grade {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  overflow-y: auto;
+}
+
+.calendario-dia {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  min-width: 0;
+  padding: 0.35rem 0.5rem;
+  border: 0;
+  border-right: 1px solid #dee2e6;
+  border-bottom: 1px solid #dee2e6;
+  background-color: #ffffff;
+  color: inherit;
+  text-align: left;
+}
+
+.calendario-dia:nth-child(7n) {
+  border-right: 0;
+}
+
+.calendario-dia.fora-mes {
+  background-color: #f8f9fa;
+  color: #adb5bd;
+}
+
+.numero-dia {
+  font-weight: 600;
+}
+
+/* Hoje: número dentro de um círculo preto */
+.calendario-dia.hoje .numero-dia {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: 50%;
+  background-color: #000000;
+  color: #ffffff;
+}
+
+/* Dia com consulta: já aparece com o efeito de hover (destacado) para indicar que pode ser aberto */
+.calendario-dia.tem-consulta {
+  cursor: pointer;
+  background-color: #e3eff6;
+  box-shadow: inset 3px 0 0 #196a99;
+  transition: background-color 0.15s, box-shadow 0.15s;
+}
+
+.calendario-dia.tem-consulta.fora-mes {
+  background-color: #eef4f8;
+}
+
+/* Mouse em cima (ou flyout aberto): destaque mais forte */
+.calendario-dia.tem-consulta:hover,
+.calendario-dia.tem-consulta:focus-visible,
+.calendario-dia.tem-consulta.ativo {
+  background-color: #c9dfec;
+  box-shadow: inset 0 0 0 2px #196a99;
+  outline: none;
+}
+
+.contador-consultas {
+  max-width: 100%;
+  padding: 0.1rem 0.5rem;
+  border-radius: 1rem;
+  background-color: #196a99;
+  color: #ffffff;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Rodapé fixo (botão Análise Financeira), como o tfoot da tabela */
+/* flex centraliza o botão na vertical (como inline-block, a linha de texto deixava sobra embaixo) */
+.calendario-rodape {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 0.5rem;
+  border-top: 1px solid #dee2e6;
+}
+
+/* ---------- Flyout do dia ---------- */
+
+/* position: fixed (coordenadas e max-height calculadas no componente) */
+.flyout-dia {
+  position: fixed;
+  z-index: 1050;
+  display: flex;
+  flex-direction: column;
+  background-color: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.flyout-dia-titulo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  padding: 0.5rem 0.75rem;
+  font-weight: 600;
+}
+
+/* A tabela do flyout encolhe até o espaço disponível e o corpo rola (thead fixo) */
+.flyout-dia .GenericTable {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 0;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 0;
+}
+
+.flyout-dia .GenericTable tbody {
+  max-height: 22rem;
+}
+
+/* Celular: dias menores, contador só com o número */
+@media (max-width: 767.98px) {
+  .calendario-cabecalho {
+    gap: 0.4rem;
+    padding: 0.5rem;
+  }
+
+  .calendario-titulo {
     min-width: 0;
+    font-size: 1rem;
+  }
+
+  .calendario-dia {
+    align-items: center;
+    padding: 0.25rem;
+  }
+
+  .contador-consultas {
+    font-size: 0.7rem;
+    padding: 0.1rem 0.35rem;
   }
 }

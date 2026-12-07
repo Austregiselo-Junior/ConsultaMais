@@ -1,6 +1,7 @@
 using ConsultaMaisAPI.Repositories.Interfaces;
 using ConsultaMaisAPI.Services.Interfaces;
 using Microsoft.Extensions.Options;
+using System.Security.Cryptography;
 
 namespace ConsultaMaisAPI.Services.Lembrete
 {
@@ -30,16 +31,18 @@ namespace ConsultaMaisAPI.Services.Lembrete
     {
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly LembreteSettings _settings;
+        private readonly string _urlConfirmacao;
         private readonly ILogger<LembreteConsultaWorker> _logger;
 
         // Impede que o timer e o endpoint de teste enviem ao mesmo tempo (mensagens duplicadas)
         private readonly SemaphoreSlim _execucao = new(1, 1);
 
         public LembreteConsultaWorker(IServiceScopeFactory scopeFactory, IOptions<LembreteSettings> settings,
-            ILogger<LembreteConsultaWorker> logger)
+            IConfiguration configuration, ILogger<LembreteConsultaWorker> logger)
         {
             _scopeFactory = scopeFactory;
             _settings = settings.Value;
+            _urlConfirmacao = configuration["Confirmacao:UrlConfirmacao"] ?? "http://localhost:4200/confirmar";
             _logger = logger;
         }
 
@@ -109,7 +112,13 @@ namespace ConsultaMaisAPI.Services.Lembrete
                                 consulta.NomeProfissional, cancellationToken)
                             ?? TextoPadrao(primeiroNome, consulta.DataConsulta, consulta.NomeProfissional);
 
-                        // 2. Envia pelo WhatsApp e 3. só marca como enviado se a Evolution aceitou
+                        // 2. Link de confirmação: token novo a cada envio, gravado (como SHA2) ANTES de enviar,
+                        //    para o link já funcionar quando a mensagem chegar. O link não passa pela IA.
+                        var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+                        await consultaRepository.SetConfirmationToken(consulta.IdConsulta, token);
+                        texto += $"\n\nConfirme sua presença pelo link: {_urlConfirmacao}?token={token}";
+
+                        // 3. Envia pelo WhatsApp e 4. só marca como enviado se a Evolution aceitou
                         if (await whatsApp.EnviarTextoAsync(consulta.Telefone, texto, cancellationToken))
                         {
                             await consultaRepository.MarkReminderSent(consulta.IdConsulta);

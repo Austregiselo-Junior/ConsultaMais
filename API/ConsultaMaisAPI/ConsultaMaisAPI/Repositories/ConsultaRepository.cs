@@ -97,6 +97,16 @@ namespace ConsultaMaisAPI.Repositories
                 new { p_idConsulta = id, p_idUsuario = idUsuario }, commandType: CommandType.StoredProcedure);
         }
 
+        public async Task<int> DeleteAllAsync()
+        {
+            var parameters = new DynamicParameters();
+            parameters.Add("p_total", dbType: DbType.Int32, direction: ParameterDirection.Output);
+
+            using var connection = _connectionFactory.CreateConnection();
+            await connection.ExecuteAsync("DeleteAllConsultations", parameters, commandType: CommandType.StoredProcedure);
+            return parameters.Get<int>("p_total");
+        }
+
         public async Task<decimal> GetConsultationValue(int id, int idUsuario)
         {
             var parameters = new DynamicParameters(new { p_idConsulta = id, p_idUsuario = idUsuario });
@@ -132,6 +142,20 @@ namespace ConsultaMaisAPI.Repositories
             using var connection = _connectionFactory.CreateConnection();
             await connection.ExecuteAsync("MarkReminderSent",
                 new { p_idConsulta = idConsulta }, commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task SetConfirmationToken(int idConsulta, string token)
+        {
+            using var connection = _connectionFactory.CreateConnection();
+            await connection.ExecuteAsync("SetConfirmationToken",
+                new { p_idConsulta = idConsulta, p_token = token }, commandType: CommandType.StoredProcedure);
+        }
+
+        public async Task<ConfirmacaoConsultaDTO> ConfirmConsultation(string token)
+        {
+            using var connection = _connectionFactory.CreateConnection();
+            return await connection.QuerySingleAsync<ConfirmacaoConsultaDTO>("ConfirmConsultation",
+                new { p_token = token }, commandType: CommandType.StoredProcedure);
         }
     }
 }

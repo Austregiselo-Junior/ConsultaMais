@@ -35,6 +35,7 @@ services:
       Jwt__Key: ${JWT_KEY}
       Smtp__Password: ${SMTP_PASSWORD}
       Convite__UrlCadastro: https://${DOMINIO}/cadastro   # link enviado no e-mail de convite
+      Confirmacao__UrlConfirmacao: https://${DOMINIO}/confirmar   # link de confirmação enviado no lembrete
       Gemini__ApiKey: ${GEMINI_API_KEY}
       Evolution__BaseUrl: http://evolution-api:8080/   # nome do serviço = endereço na rede interna
       Evolution__ApiKey: ${EVOLUTION_API_KEY}

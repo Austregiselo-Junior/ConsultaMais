@@ -49,6 +49,29 @@ export class PacienteForm implements OnChanges, OnDestroy {
     this.buscaCep?.unsubscribe();
   }
 
+  /** CPF: aceita só dígitos e a máscara (".", "-"); letras e outros caracteres são descartados ao digitar/colar. */
+  protected aoDigitarCpf(evento: Event): void {
+    this.paciente.cpf = this.filtrar(evento, /[^\d.-]/g);
+  }
+
+  /** Telefone: aceita só dígitos, espaço, parênteses, hífen e "+". */
+  protected aoDigitarTelefone(evento: Event): void {
+    this.paciente.telefone = this.filtrar(evento, /[^\d\s()+-]/g);
+  }
+
+  /** Campos numéricos que não podem ser negativos: bloqueia "-", "+" e a notação científica ("e"). */
+  protected bloquearSinal(evento: KeyboardEvent): void {
+    if (['-', '+', 'e', 'E'].includes(evento.key)) evento.preventDefault();
+  }
+
+  /** Remove do campo os caracteres não permitidos e devolve o valor limpo. */
+  private filtrar(evento: Event, naoPermitidos: RegExp): string {
+    const campo = evento.target as HTMLInputElement;
+    const limpo = campo.value.replace(naoPermitidos, '');
+    if (limpo !== campo.value) campo.value = limpo;
+    return limpo;
+  }
+
   /** Chamado a cada alteração do campo CEP: com 8 dígitos, busca logradouro e bairro na API. */
   protected aoMudarCep(valor: string): void {
     this.paciente.cep = valor;

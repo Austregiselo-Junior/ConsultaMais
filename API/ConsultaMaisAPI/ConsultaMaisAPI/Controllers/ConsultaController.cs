@@ -1,10 +1,13 @@
 using ConsultaMaisAPI.DTOs.Request;
 using ConsultaMaisAPI.DTOs.Response;
+using ConsultaMaisAPI.Hubs;
 using ConsultaMaisAPI.Repositories.Interfaces;
 using ConsultaMaisAPI.Services.Interfaces;
 using ConsultaMaisAPI.Services.Token;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.SignalR;
 using MySqlConnector;
 
 namespace ConsultaMaisAPI.Controllers
@@ -16,12 +19,43 @@ namespace ConsultaMaisAPI.Controllers
     {
         private readonly IConsultaRepository _consultaRepository;
         private readonly IFinancialAnalysis _financialAnalysis;
+        private readonly IHubContext<ConsultaHub> _consultaHub;
         private int IdUsuario => User.IdUsuario();
 
-        public ConsultaController(IConsultaRepository consultaRepository, IFinancialAnalysis financialAnalysis)
+        public ConsultaController(IConsultaRepository consultaRepository, IFinancialAnalysis financialAnalysis,
+            IHubContext<ConsultaHub> consultaHub)
         {
             _consultaRepository = consultaRepository;
             _financialAnalysis = financialAnalysis;
+            _consultaHub = consultaHub;
+        }
+
+        /// <summary>
+        /// Confirmação pelo paciente (sem login): a página pública /confirmar?token=... envia o token do link
+        /// recebido no lembrete de WhatsApp. Marca a consulta como 'confirmado' e avisa em tempo real (SignalR)
+        /// a tela do profissional dono da consulta. Link inválido, trocado ou de consulta já passada → 404.
+        /// </summary>
+        [HttpPost("confirmar")]
+        [AllowAnonymous]
+        [EnableRateLimiting("convite")]
+        public async Task<ActionResult> PostConfirmar(ConfirmarConsultaDTO request)
+        {
+            var confirmacao = await _consultaRepository.ConfirmConsultation(request.Token);
+
+            if (!confirmacao.JaConfirmada)
+            {
+                await _consultaHub.Clients.Group(ConsultaHub.GrupoDoUsuario(confirmacao.IdUsuario))
+                    .SendAsync(ConsultaHub.EventoConsultaConfirmada, new { idConsulta = confirmacao.IdConsulta });
+            }
+
+            // Para a página pública vão só os dados que o próprio paciente já recebeu na mensagem
+            return Ok(new
+            {
+                paciente = confirmacao.Paciente,
+                dataConsulta = confirmacao.DataConsulta,
+                nomeProfissional = confirmacao.NomeProfissional,
+                jaConfirmada = confirmacao.JaConfirmada
+            });
         }
 
         [HttpGet]

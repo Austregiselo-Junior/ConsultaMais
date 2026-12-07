@@ -8,12 +8,14 @@
   <div class="mb-3">
     <label class="form-label" [for]="prefixo + 'telefone'">Telefone para Contato <span class="text-danger">*</span></label>
     <input type="tel" class="form-control" [id]="prefixo + 'telefone'" name="telefone" required
-      [(ngModel)]="paciente.telefone" />
+      maxlength="20" inputmode="tel" placeholder="(00) 00000-0000"
+      [(ngModel)]="paciente.telefone" (input)="aoDigitarTelefone($event)" />
   </div>
   <div class="mb-3">
     <label class="form-label" [for]="prefixo + 'cpf'">CPF <span class="text-danger">*</span></label>
     <input type="text" class="form-control" [id]="prefixo + 'cpf'" name="cpf" [disabled]="edicao || cpfTravado" required
-      [(ngModel)]="paciente.cpf" />
+      maxlength="14" inputmode="numeric" placeholder="000.000.000-00"
+      [(ngModel)]="paciente.cpf" (input)="aoDigitarCpf($event)" />
   </div>
   <div class="mb-3">
     <label class="form-label" [for]="prefixo + 'cep'">CEP</label>
@@ -54,7 +56,7 @@
   <div class="mb-3">
     <label class="form-label" [for]="prefixo + 'duracaoMinutos'">Duração (minutos) <span class="text-danger">*</span></label>
     <input type="number" class="form-control" [id]="prefixo + 'duracaoMinutos'" name="duracaoMinutos" required
-      [(ngModel)]="paciente.duracaoMinutos" />
+      min="1" step="1" (keydown)="bloquearSinal($event)" [(ngModel)]="paciente.duracaoMinutos" />
   </div>
   <div class="mb-3">
     <label class="form-label" [for]="prefixo + 'categoria'">Categoria <span class="text-danger">*</span></label>
@@ -66,19 +68,19 @@
   <div class="mb-3">
     <label class="form-label" [for]="prefixo + 'valorConsulta'">Valor da Consulta <span class="text-danger">*</span></label>
     <input type="number" min="0" class="form-control" [id]="prefixo + 'valorConsulta'" name="valorConsulta" required
-      [(ngModel)]="paciente.valorConsulta" />
+      step="0.01" (keydown)="bloquearSinal($event)" [(ngModel)]="paciente.valorConsulta" />
   </div>
   @if (paciente.categoria) {
   <div class="mb-3">
     <label class="form-label" [for]="prefixo + 'valorDesconto'">Desconto (%) <span class="text-danger">*</span></label>
     <input type="number" min="0" max="100" step="0.01" placeholder="Ex.: 10 = 10%" class="form-control" [id]="prefixo + 'valorDesconto'" name="valorDesconto" required
-      [(ngModel)]="paciente.valorDesconto" />
+      (keydown)="bloquearSinal($event)" [(ngModel)]="paciente.valorDesconto" />
   </div>
   }
   <div class="mb-3">
     <label class="form-label" [for]="prefixo + 'custoConsulta'">Custo por Consulta <span class="text-danger">*</span></label>
     <input type="number" min="0" step="0.01" class="form-control" [id]="prefixo + 'custoConsulta'" name="custoConsulta"
-      placeholder="Ex.: aluguel de sala, material" required [(ngModel)]="paciente.custoConsulta" />
+      placeholder="Ex.: aluguel de sala, material" required (keydown)="bloquearSinal($event)" [(ngModel)]="paciente.custoConsulta" />
   </div>
   <div class="mb-3">
     <label class="form-label" [for]="prefixo + 'statusPagamento'">Situação do Pagamento <span class="text-danger">*</span></label>
@@ -91,6 +93,6 @@
   <div class="mb-3">
     <label class="form-label" [for]="prefixo + 'diaVencimento'">Dia do Vencimento <span class="text-danger">*</span></label>
     <input type="number" min="1" max="30" class="form-control" [id]="prefixo + 'diaVencimento'" name="diaVencimento"
-      required [(ngModel)]="paciente.diaVencimento" />
+      required step="1" (keydown)="bloquearSinal($event)" [(ngModel)]="paciente.diaVencimento" />
   </div>
 </form>

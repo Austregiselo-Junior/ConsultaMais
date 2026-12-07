@@ -31,12 +31,8 @@ namespace ConsultaMaisAPI.Cli
                 return 1;
             }
 
-            var horas = configuration.GetValue("Convite:ExpiraEmHoras", 48);
-            var urlCadastro = configuration["Convite:UrlCadastro"] ?? "http://localhost:4200/cadastro";
-
-            // 32 bytes aleatórios = 64 caracteres hexadecimais: impossível de adivinhar e seguro para usar numa URL
-            var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
-            var link = $"{urlCadastro}?convite={token}";
+            var horas = HorasValidade(configuration);
+            var (token, link) = NovoConvite(configuration);
 
             try
             {
@@ -62,6 +58,21 @@ namespace ConsultaMaisAPI.Cli
             }
 
             return 0;
+        }
+
+        /// <summary>Validade do convite em horas (Convite:ExpiraEmHoras).</summary>
+        public static int HorasValidade(IConfiguration configuration) =>
+            configuration.GetValue("Convite:ExpiraEmHoras", 48);
+
+        /// <summary>
+        /// Gera o token e o link da tela de cadastro. Usado também pela rota POST /Usuario/convite (só em Development).
+        /// 32 bytes aleatórios = 64 caracteres hexadecimais: impossível de adivinhar e seguro para usar numa URL.
+        /// </summary>
+        public static (string Token, string Link) NovoConvite(IConfiguration configuration)
+        {
+            var urlCadastro = configuration["Convite:UrlCadastro"] ?? "http://localhost:4200/cadastro";
+            var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+            return (token, $"{urlCadastro}?convite={token}");
         }
 
         private static string LerEmail()

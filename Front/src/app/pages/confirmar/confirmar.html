@@ -1,0 +1,49 @@
+<div class="container-fluid d-flex justify-content-center align-items-center min-vh-100 py-4 login-fundo">
+  <div class="row w-100">
+    <div class="col-md-6 d-flex justify-content-center align-items-center">
+      <div class="imagem-wrapper">
+        <img src="img/LogoConsulta.png" alt="Logo Consulta+" class="imagem" />
+      </div>
+    </div>
+    <div class="col-md-6 d-flex justify-content-center align-items-center">
+      <div class="card login-card">
+        <div class="card-body text-center">
+          <h3 class="mb-4 titulo">Confirmar consulta</h3>
+
+          @switch (estado()) {
+          @case ('confirmada') {
+          @if (resultado(); as r) {
+          <i class="bi bi-check-circle-fill text-success display-4 d-block mb-3"></i>
+          <p class="mb-1">
+            @if (r.jaConfirmada) {
+            {{ r.paciente }}, sua consulta já estava confirmada.
+            } @else {
+            Obrigado, {{ r.paciente }}! Sua consulta está confirmada.
+            }
+          </p>
+          <p class="text-muted">
+            Consulta com {{ r.nomeProfissional }} em {{ r.dataConsulta | date: 'dd/MM/yyyy' }} às
+            {{ r.dataConsulta | date: 'HH:mm' }}.
+          </p>
+          }
+          }
+          @case ('erro') {
+          <i class="bi bi-exclamation-triangle-fill text-danger display-4 d-block mb-3"></i>
+          <p class="text-danger">{{ erro() }}</p>
+          <p class="text-muted small">Se precisar, responda a mensagem do lembrete no WhatsApp.</p>
+          }
+          @default {
+          <p>Toque no botão abaixo para confirmar sua presença na consulta.</p>
+          <button type="button" class="btn btn-primary w-100 botao-entrar" [disabled]="estado() === 'enviando'" (click)="confirmar()">
+            @if (estado() === 'enviando') {
+            <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+            }
+            Confirmar presença
+          </button>
+          }
+          }
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

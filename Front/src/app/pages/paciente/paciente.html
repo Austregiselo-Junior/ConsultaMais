@@ -1,6 +1,6 @@
 <div class="pagina">
   <app-navbar />
-  <div class="container-fluid conteudo-pagina">
+  <div class="container-fluid conteudo-pagina" (scroll)="fecharFlyout()">
     <h1 class="header">Pacientes</h1>
     <div class="cabecalho-pagina">
       <!-- Ferramenta de busca -->
@@ -23,87 +23,114 @@
     <ng-container [ngTemplateOutlet]="alertaErro" />
     }
 
-    <table class="table table-striped align-middle GenericTable">
-      <thead class="table-dark">
-        <tr>
-          <th>PACIENTE</th>
-          <th>TELEFONE PARA CONTATO</th>
-          <th>DATA DA CONSULTA</th>
-          <th>PAGAMENTO</th>
-          <th>AÇÕES</th>
-        </tr>
-      </thead>
-
-      <tbody (scroll)="fecharMenuStatus()">
-        @for (paciente of pacientesFiltrados(); track paciente.idConsulta; let par = $even) {
-        <tr [class]="par ? 'bg-light' : 'bg-white'">
-          <td data-label="Paciente">{{ paciente.nome }}</td>
-          <td data-label="Telefone">{{ paciente.telefone }}</td>
-          <td data-label="Data da consulta">
-            {{ paciente.dataConsulta | date: 'dd/MM/yyyy' }} às
-            {{ paciente.dataConsulta | date: 'HH:mm' }}
-          </td>
-          <td data-label="Pagamento">
-            <!-- Abre o flyout para trocar entre Adimplente e Inadimplente -->
-            @let status = opcaoStatus(paciente.statusPagamento);
-            <button type="button" class="btn btn-sm botao-status"
-              [class.aberto]="menuStatus()?.linha?.idConsulta === paciente.idConsulta"
-              [disabled]="salvandoStatus() === paciente.idPaciente"
-              aria-haspopup="menu" [attr.aria-expanded]="menuStatus()?.linha?.idConsulta === paciente.idConsulta"
-              (click)="abrirMenuStatus($event, paciente)">
-              @if (salvandoStatus() === paciente.idPaciente) {
-              <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-              } @else {
-              <i class="bi me-1" [class]="status.icone + ' ' + status.cor"></i>
-              }
-              {{ paciente.statusPagamento }}
-              <i class="bi bi-chevron-down ms-1 small"></i>
-            </button>
-          </td>
-          <td data-label="Ações">
-            <button type="button" class="btn GenericButton me-2" (click)="handleDetalhesClick(paciente)">
-              Detalhes
-            </button>
-            <button type="button" class="btn GenericButton me-2" (click)="handleEditClick(paciente)">
-              Editar
-            </button>
-            <button type="button" class="btn GenericButton" (click)="handleDeletePaciente(paciente)">
-              Deletar
-            </button>
-          </td>
-        </tr>
-        }
-      </tbody>
-      <!-- Rodapé fixo: fica fora da área que rola -->
-      <tfoot>
-        <tr>
-          <td colspan="5">
-            <button type="button" class="btn GenericButton" (click)="abrirAnaliseFinanceira()">
-              <i class="bi bi-graph-up me-1"></i> Análise Financeira
-            </button>
-          </td>
-        </tr>
-      </tfoot>
-    </table>
-
-    <!-- Flyout da coluna Pagamento: fica fora da tabela (position: fixed) para não ser cortado pela rolagem -->
-    @if (menuStatus(); as menu) {
-    <ul class="dropdown-menu show shadow menu-status" role="menu" [style.top.px]="menu.top"
-      [style.left.px]="menu.left" (click)="$event.stopPropagation()">
-      <li><h6 class="dropdown-header">Situação do pagamento</h6></li>
-      @for (opcao of opcoesStatus; track opcao.valor) {
-      <li>
-        <button type="button" class="dropdown-item d-flex align-items-center gap-2" role="menuitem"
-          (click)="alterarStatus(menu.linha, opcao.valor)">
-          <i class="bi" [class]="opcao.icone + ' ' + opcao.cor"></i>
-          {{ opcao.valor }}
-          @if (menu.linha.statusPagamento === opcao.valor) {
-          <i class="bi bi-check2 ms-auto" aria-label="atual"></i>
-          }
+    <!-- Calendário do mês: os dias com consulta ficam destacados e, ao passar o mouse (ou tocar),
+         abrem o flyout com a tabela das consultas daquele dia -->
+    <div class="calendario">
+      <div class="calendario-cabecalho">
+        <button type="button" class="btn btn-sm btn-outline-light" aria-label="Mês anterior" (click)="mudarMes(-1)">
+          <i class="bi bi-chevron-left"></i>
         </button>
-      </li>
-      }
-    </ul>
+        <h2 class="calendario-titulo">{{ tituloMes() }}</h2>
+        <button type="button" class="btn btn-sm btn-outline-light" aria-label="Próximo mês" (click)="mudarMes(1)">
+          <i class="bi bi-chevron-right"></i>
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-light ms-2" (click)="irParaHoje()">Hoje</button>
+      </div>
+
+      <div class="calendario-semana">
+        @for (dia of diasSemana; track dia) {
+        <div>{{ dia }}</div>
+        }
+      </div>
+
+      <div class="calendario-grade" [style.grid-template-rows]="'repeat(' + semanasDoMes() + ', minmax(4.5rem, 1fr))'">
+        @for (dia of diasCalendario(); track dia.chave) {
+        @if (dia.consultas.length) {
+        <button type="button" class="calendario-dia tem-consulta" [class.fora-mes]="!dia.doMes" [class.hoje]="dia.hoje"
+          [class.ativo]="flyout()?.chave === dia.chave" aria-haspopup="dialog"
+          [attr.aria-expanded]="flyout()?.chave === dia.chave"
+          [attr.aria-label]="(dia.data | date: 'dd/MM/yyyy') + ': ' + dia.consultas.length + (dia.consultas.length === 1 ? ' consulta' : ' consultas')"
+          (mouseenter)="abrirFlyout($event, dia.chave, dia.data)" (mouseleave)="agendarFechamentoFlyout()"
+          (click)="$event.stopPropagation(); abrirFlyout($event, dia.chave, dia.data)">
+          <span class="numero-dia">{{ dia.data.getDate() }}</span>
+          <span class="contador-consultas">
+            {{ dia.consultas.length }} {{ dia.consultas.length === 1 ? 'consulta' : 'consultas' }}
+          </span>
+        </button>
+        } @else {
+        <div class="calendario-dia" [class.fora-mes]="!dia.doMes" [class.hoje]="dia.hoje">
+          <span class="numero-dia">{{ dia.data.getDate() }}</span>
+        </div>
+        }
+        }
+      </div>
+
+      <!-- Rodapé fixo do calendário -->
+      <div class="calendario-rodape">
+        <button type="button" class="btn GenericButton" (click)="abrirAnaliseFinanceira()">
+          <i class="bi bi-graph-up me-1"></i> Análise Financeira
+        </button>
+      </div>
+    </div>
+
+    <!-- Flyout do dia: a mesma tabela de consultas, só com as do dia, em ordem de horário.
+         position: fixed para não ser cortado; continua aberto enquanto o mouse estiver sobre ele -->
+    @if (flyout(); as f) {
+    @if (consultasDoFlyout().length) {
+    <div class="flyout-dia shadow" role="dialog" [attr.aria-label]="'Consultas de ' + (f.data | date: 'dd/MM/yyyy')"
+      [style.top.px]="f.top" [style.bottom.px]="f.bottom" [style.left.px]="f.left" [style.width.px]="f.largura"
+      [style.max-height.px]="f.alturaMaxima" (mouseenter)="cancelarFechamentoFlyout()"
+      (mouseleave)="agendarFechamentoFlyout()">
+      <div class="flyout-dia-titulo">
+        <span><i class="bi bi-calendar-event me-2"></i>Consultas de {{ f.data | date: 'dd/MM/yyyy' }}</span>
+        <button type="button" class="btn-close" aria-label="Fechar" (click)="fecharFlyout()"></button>
+      </div>
+
+      <table class="table table-striped align-middle GenericTable">
+        <thead class="table-dark">
+          <tr>
+            <th>PACIENTE</th>
+            <th>TELEFONE PARA CONTATO</th>
+            <th>DATA DA CONSULTA</th>
+            <th>CONFIRMAÇÃO</th>
+            <th>AÇÕES</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          @for (paciente of consultasDoFlyout(); track paciente.idConsulta; let par = $even) {
+          <tr [class]="par ? 'bg-light' : 'bg-white'">
+            <td data-label="Paciente">{{ paciente.nome }}</td>
+            <td data-label="Telefone">{{ paciente.telefone }}</td>
+            <td data-label="Data da consulta">
+              {{ paciente.dataConsulta | date: 'dd/MM/yyyy' }} às
+              {{ paciente.dataConsulta | date: 'HH:mm' }}
+            </td>
+            <td data-label="Confirmação">
+              <!-- Muda sozinho (tempo real) quando o paciente confirma pelo link do lembrete de WhatsApp -->
+              @let confirmacao = opcaoConfirmacao(paciente.confirmacaoConsulta);
+              <span class="badge-confirmacao" [class.confirmado]="paciente.confirmacaoConsulta === 'confirmado'">
+                <i class="bi me-1" [class]="confirmacao.icone + ' ' + confirmacao.cor"></i>
+                {{ confirmacao.rotulo }}
+              </span>
+            </td>
+            <td data-label="Ações">
+              <button type="button" class="btn GenericButton me-2" (click)="handleDetalhesClick(paciente)">
+                Detalhes
+              </button>
+              <button type="button" class="btn GenericButton me-2" (click)="handleEditClick(paciente)">
+                Editar
+              </button>
+              <button type="button" class="btn GenericButton" (click)="handleDeletePaciente(paciente)">
+                Deletar
+              </button>
+            </td>
+          </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    }
     }
 
     <!-- Modal de Análise Financeira -->
@@ -113,7 +140,7 @@
       <form class="d-flex flex-wrap gap-2 mb-3" (submit)="$event.preventDefault(); gerarGrafico()">
         <div class="input-group busca">
           <span class="input-group-text"><i class="bi bi-calendar-range"></i></span>
-          <input type="search" class="form-control" placeholder="dd/mm/aaaa - dd/mm/aaaa"
+          <input type="search" class="form-control" placeholder="Ex.: 01/11/2026 - 30/11/26"
             aria-label="Filtrar consultas por período" [value]="buscaPeriodo()"
             (input)="buscaPeriodo.set($any($event.target).value)" />
         </div>
@@ -185,6 +212,19 @@
     @if (pacienteEditando(); as paciente) {
     <app-modal titulo="Editar Consulta" (fechar)="fecharEdicao()">
       <ng-container [ngTemplateOutlet]="alertaErro" />
+      <!-- Somente leitura: só o paciente confirma, pelo link do lembrete de WhatsApp -->
+      @let confirmacaoEdicao = opcaoConfirmacao(paciente.confirmacaoConsulta ?? 'confirmacaoPendente');
+      <div class="mb-3">
+        <label class="form-label" for="edit-confirmacaoConsulta">Confirmação do Agendamento</label>
+        <div class="input-group">
+          <span class="input-group-text"><i class="bi"
+              [class]="confirmacaoEdicao.icone + ' ' + confirmacaoEdicao.cor"></i></span>
+          <input type="text" class="form-control" id="edit-confirmacaoConsulta" [value]="confirmacaoEdicao.rotulo"
+            disabled />
+        </div>
+        <div class="form-text">Alterada pelo paciente ao confirmar pelo link do lembrete. Mudar a data volta para
+          Pendente.</div>
+      </div>
       <app-paciente-form [paciente]="paciente" prefixo="edit-" [edicao]="true" />
       <ng-container rodape>
         <button type="button" class="btn GenericButton" (click)="fecharEdicao()">
@@ -225,6 +265,12 @@
       <p>
         <strong>Situação do Pagamento:</strong>
         {{ detalhes.statusPagamento }}
+      </p>
+      @let confirmacaoDetalhes = opcaoConfirmacao(detalhes.confirmacaoConsulta ?? 'confirmacaoPendente');
+      <p>
+        <strong>Confirmação do Agendamento:</strong>
+        <i class="bi ms-1 me-1" [class]="confirmacaoDetalhes.icone + ' ' + confirmacaoDetalhes.cor"></i>
+        {{ confirmacaoDetalhes.rotulo }}
       </p>
       <ng-container rodape>
         <button type="button" class="btn GenericButton" (click)="pacienteDetalhes.set(null)">

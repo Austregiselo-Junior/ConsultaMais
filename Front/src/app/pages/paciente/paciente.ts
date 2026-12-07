@@ -1,6 +1,6 @@
 import { CurrencyPipe, DatePipe, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { Observable, map } from 'rxjs';
 
 import { Footer } from '../../components/footer/footer';
@@ -9,13 +9,13 @@ import { Navbar } from '../../components/navbar/navbar';
 import { PacienteForm } from '../../components/paciente-form/paciente-form';
 import { GraficoReceita } from '../../components/grafico-receita/grafico-receita';
 import {
+  ConfirmacaoConsulta,
   PacienteComConsulta,
   PacienteLinha,
   PontoReceita,
-  StatusPagamento,
 } from '../../models/paciente';
+import { ConsultaTempoRealService } from '../../services/consulta-tempo-real.service';
 import { ConsultaService } from '../../services/consulta.service';
-import { PacienteService } from '../../services/paciente.service';
 import { formatarCpf } from '../../utils/formatar-cpf';
 import { mensagemDeErro } from '../../utils/mensagem-erro';
 
@@ -58,6 +58,50 @@ const camposFaltando = (p: PacienteComConsulta): string[] => {
   return obrigatorios.filter(([, valor]) => vazio(valor)).map(([rotulo]) => rotulo);
 };
 
+const digitos = (texto: string): string => texto.replace(/\D/g, '');
+
+/**
+ * Telefone: só dígitos, espaços, parênteses, hífen e "+", com DDD (10 ou 11 dígitos) ou com o
+ * código do país 55 (12 ou 13 dígitos) — mesma regra que a API usa para enviar o lembrete no WhatsApp.
+ */
+const telefoneValido = (telefone: string): boolean => {
+  if (!/^[\d\s()+-]+$/.test(telefone.trim())) return false;
+  const n = digitos(telefone);
+  return n.length === 10 || n.length === 11 || ((n.length === 12 || n.length === 13) && n.startsWith('55'));
+};
+
+/** CPF: 11 dígitos, com ou sem a máscara 000.000.000-00 (mesma regra da API). */
+const cpfValido = (cpf: string): boolean =>
+  /^[\d.\-\s]+$/.test(cpf.trim()) && digitos(cpf).length === 11;
+
+/**
+ * Mensagens dos campos preenchidos com valor inválido (letras no CPF/telefone, valores negativos...).
+ * O CPF só é conferido no cadastro: na edição ele está bloqueado e não é enviado.
+ */
+const camposInvalidos = (p: PacienteComConsulta, conferirCpf: boolean): string[] => {
+  const erros: string[] = [];
+  const inteiro = (v: number) => Number.isInteger(Number(v));
+
+  if (!telefoneValido(p.telefone)) {
+    erros.push('Telefone para Contato deve ter apenas números, com DDD (ex.: (83) 99999-9999)');
+  }
+  if (conferirCpf && !cpfValido(p.cpf)) {
+    erros.push('CPF deve ter 11 números (ex.: 000.000.000-00)');
+  }
+  if (!inteiro(p.duracaoMinutos) || p.duracaoMinutos <= 0) {
+    erros.push('Duração (minutos) deve ser um número inteiro maior que zero');
+  }
+  if (p.valorConsulta < 0) erros.push('Valor da Consulta não pode ser negativo');
+  if (p.categoria && (p.valorDesconto < 0 || p.valorDesconto > 100)) {
+    erros.push('Desconto (%) deve estar entre 0 e 100');
+  }
+  if (p.custoConsulta !== null && p.custoConsulta < 0) erros.push('Custo por Consulta não pode ser negativo');
+  if (!inteiro(p.diaVencimento) || p.diaVencimento < 1 || p.diaVencimento > 30) {
+    erros.push('Dia do Vencimento deve ser um número inteiro de 1 a 30');
+  }
+  return erros;
+};
+
 /** Minúsculas e sem acentos, para a busca ignorar "Antônio" x "antonio". */
 const normalizar = (texto: string): string =>
   texto.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -70,18 +114,34 @@ const formatarData = (data: string): string => {
   return `${dois(d.getDate())}/${dois(d.getMonth() + 1)}/${d.getFullYear()}`;
 };
 
-/** Opções do flyout da coluna Pagamento (ícone do Bootstrap Icons + cor). */
-const OPCOES_STATUS: { valor: StatusPagamento; icone: string; cor: string }[] = [
-  { valor: 'Adimplente', icone: 'bi-check-circle-fill', cor: 'text-success' },
-  { valor: 'Inadimplente', icone: 'bi-exclamation-triangle-fill', cor: 'text-danger' },
-];
+/** Rótulo, ícone (Bootstrap Icons) e cor de cada situação da confirmação do agendamento. */
+const OPCOES_CONFIRMACAO: Record<ConfirmacaoConsulta, { rotulo: string; icone: string; cor: string }> = {
+  confirmacaoPendente: { rotulo: 'Pendente', icone: 'bi-hourglass-split', cor: 'text-warning' },
+  confirmado: { rotulo: 'Confirmado', icone: 'bi-check-circle-fill', cor: 'text-success' },
+};
 
-/** Flyout aberto: linha clicada e posição na tela (fixed, para não ser cortado pela rolagem da tabela). */
-interface MenuStatus {
-  linha: PacienteLinha;
-  top: number;
-  left: number;
+/** Dia exibido no calendário (inclui os dias do mês anterior/seguinte que completam as semanas). */
+interface DiaCalendario {
+  data: Date;
+  chave: string; // yyyy-MM-dd
+  doMes: boolean;
+  hoje: boolean;
+  consultas: PacienteLinha[];
 }
+
+/** Flyout do dia aberto: posição fixa na tela (abaixo ou acima do dia, o que tiver mais espaço). */
+interface FlyoutDia {
+  chave: string;
+  data: Date;
+  top: number | null;
+  bottom: number | null;
+  left: number;
+  largura: number;
+  alturaMaxima: number;
+}
+
+/** Tempo para o mouse sair do dia e entrar no flyout (ou no menu de pagamento) sem que ele feche. */
+const ATRASO_FECHAR_FLYOUT_MS = 250;
 
 /** Data no formato dd/MM/yyyy (ou dd/MM/yy); null se for inválida. */
 const lerData = (texto: string): Date | null => {
@@ -124,17 +184,63 @@ const paraIso = (d: Date): string =>
   imports: [DatePipe, CurrencyPipe, NgTemplateOutlet, Navbar, Footer, Modal, PacienteForm, GraficoReceita],
   templateUrl: './paciente.html',
   styleUrl: '../../utils/GenericStyler.css',
-  // Fecha o flyout de pagamento ao clicar fora, apertar Esc, rolar ou redimensionar a janela
+  // Fecha o flyout do dia ao clicar fora, apertar Esc, rolar ou redimensionar a janela
   host: {
-    '(document:click)': 'fecharMenuStatus()',
-    '(document:keydown.escape)': 'fecharMenuStatus()',
-    '(window:resize)': 'fecharMenuStatus()',
-    '(window:scroll)': 'fecharMenuStatus()',
+    '(document:click)': 'aoClicarDocumento($event)',
+    '(document:keydown.escape)': 'fecharFlyout()',
+    '(window:resize)': 'fecharFlyout()',
+    '(window:scroll)': 'fecharFlyout()',
   },
 })
 export class PacientePage implements OnInit {
-  private readonly pacienteService = inject(PacienteService);
+  private readonly tempoReal = inject(ConsultaTempoRealService);
   private readonly consultaService = inject(ConsultaService);
+
+  // ---------- Calendário ----------
+  protected readonly diasSemana = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+  // Primeiro dia do mês exibido
+  protected readonly mesAtual = signal(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  protected readonly tituloMes = computed(() => {
+    const texto = this.mesAtual().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+    return texto.charAt(0).toUpperCase() + texto.slice(1);
+  });
+  // Consultas (já filtradas pela busca) agrupadas por dia (yyyy-MM-dd) e ordenadas por horário
+  protected readonly consultasPorDia = computed(() => {
+    const grupos = new Map<string, PacienteLinha[]>();
+    for (const consulta of this.pacientesFiltrados()) {
+      const data = new Date(consulta.dataConsulta);
+      if (isNaN(data.getTime())) continue;
+      const chave = paraIso(data);
+      grupos.set(chave, [...(grupos.get(chave) ?? []), consulta]);
+    }
+    const horario = (c: PacienteLinha) => new Date(c.dataConsulta).getTime();
+    grupos.forEach((lista) => lista.sort((a, b) => horario(a) - horario(b)));
+    return grupos;
+  });
+  // Semanas completas (domingo a sábado) que cobrem o mês exibido: 5 ou 6 linhas
+  protected readonly diasCalendario = computed<DiaCalendario[]>(() => {
+    const inicioMes = this.mesAtual();
+    const mes = inicioMes.getMonth();
+    const ultimoDia = new Date(inicioMes.getFullYear(), mes + 1, 0);
+    const totalDias = inicioMes.getDay() + ultimoDia.getDate();
+    const semanas = Math.ceil(totalDias / 7);
+    const hoje = paraIso(new Date());
+    const porDia = this.consultasPorDia();
+
+    return Array.from({ length: semanas * 7 }, (_, i) => {
+      const data = new Date(inicioMes.getFullYear(), mes, 1 - inicioMes.getDay() + i);
+      const chave = paraIso(data);
+      return { data, chave, doMes: data.getMonth() === mes, hoje: chave === hoje, consultas: porDia.get(chave) ?? [] };
+    });
+  });
+  protected readonly semanasDoMes = computed(() => this.diasCalendario().length / 7);
+  // Flyout do dia: as linhas vêm do signal, então editar/excluir/mudar o pagamento atualiza o flyout aberto
+  protected readonly flyout = signal<FlyoutDia | null>(null);
+  protected readonly consultasDoFlyout = computed(() => {
+    const aberto = this.flyout();
+    return aberto ? (this.consultasPorDia().get(aberto.chave) ?? []) : [];
+  });
+  private timerFechamentoFlyout: ReturnType<typeof setTimeout> | undefined;
 
   protected readonly formatarCpf = formatarCpf;
   protected readonly pacientes = signal<PacienteLinha[]>([]);
@@ -168,14 +274,36 @@ export class PacientePage implements OnInit {
   protected readonly sucessoNovaConsulta = signal<string | null>(null);
   // Mensagem da API exibida no alerta (dentro do modal aberto ou no topo da página)
   protected readonly erro = signal<string | null>(null);
-  // Flyout da coluna Pagamento
-  protected readonly opcoesStatus = OPCOES_STATUS;
-  protected readonly menuStatus = signal<MenuStatus | null>(null);
-  // Paciente cujo status está sendo gravado (desabilita o botão enquanto isso)
-  protected readonly salvandoStatus = signal<number | null>(null);
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => {
+      this.cancelarFechamentoFlyout();
+      this.tempoReal.desconectar();
+    });
+  }
 
   ngOnInit(): void {
     this.fetchPacientes();
+
+    // Tempo real (SignalR): quando o paciente confirma pelo link do WhatsApp, só a linha dele muda.
+    // O calendário e o flyout aberto atualizam sozinhos (são computed da lista).
+    this.tempoReal.conectar({
+      confirmada: (idConsulta) => this.marcarConfirmada(idConsulta),
+      reconectado: () => this.fetchPacientes(),
+    });
+  }
+
+  /** Aplica a confirmação recebida em tempo real na lista e nos modais de Detalhes/Editar, se estiverem abertos. */
+  private marcarConfirmada(idConsulta: number): void {
+    const confirmado = 'confirmado' as const;
+    this.pacientes.update((lista) =>
+      lista.map((p) => (p.idConsulta === idConsulta ? { ...p, confirmacaoConsulta: confirmado } : p)),
+    );
+    // Só o campo de confirmação muda: o que o usuário já digitou no Editar é mantido
+    for (const modal of [this.pacienteDetalhes, this.pacienteEditando]) {
+      const aberto = modal();
+      if (aberto?.idConsulta === idConsulta) modal.set({ ...aberto, confirmacaoConsulta: confirmado });
+    }
   }
 
   protected fetchPacientes(): void {
@@ -266,7 +394,7 @@ export class PacientePage implements OnInit {
     const dados = this.novoPaciente;
     this.erro.set(null);
     this.sucessoNovaConsulta.set(null);
-    if (!this.validarObrigatorios(dados)) return;
+    if (!this.validarFormulario(dados, true)) return;
 
     // Uma única chamada (POST /Consulta): a procedure InsertConsultation cria o paciente (ou reaproveita
     // o já cadastrado com o mesmo CPF) e a consulta na mesma transação. O CPF é único no sistema:
@@ -304,6 +432,7 @@ export class PacientePage implements OnInit {
   }
 
   protected handleDetalhesClick(linha: PacienteLinha): void {
+    this.fecharFlyout(); // o modal abre por cima: o flyout do dia não fica aberto atrás dele
     this.erro.set(null);
     this.carregarCompleto(linha).subscribe({
       next: (paciente) => this.pacienteDetalhes.set(paciente),
@@ -315,6 +444,7 @@ export class PacientePage implements OnInit {
   }
 
   protected handleEditClick(linha: PacienteLinha): void {
+    this.fecharFlyout();
     this.erro.set(null);
     this.carregarCompleto(linha).subscribe({
       // datetime-local só aceita yyyy-MM-ddTHH:mm. O CPF aparece formatado no campo bloqueado
@@ -336,7 +466,7 @@ export class PacientePage implements OnInit {
     const paciente = this.pacienteEditando();
     if (!paciente?.idPaciente || !paciente.idConsulta) return;
     this.erro.set(null);
-    if (!this.validarObrigatorios(paciente)) return;
+    if (!this.validarFormulario(paciente, false)) return;
 
     // Uma única chamada (PUT /Consulta/{id}): a procedure UpdateConsultationById atualiza o paciente
     // e a consulta na mesma transação. Se a consulta for recusada, o paciente também não é alterado.
@@ -369,57 +499,87 @@ export class PacientePage implements OnInit {
     });
   }
 
-  /** Ícone e cor de um status, usados no botão da coluna e no flyout. */
-  protected opcaoStatus(status: StatusPagamento) {
-    return OPCOES_STATUS.find((o) => o.valor === status) ?? OPCOES_STATUS[0];
+  /** Rótulo, ícone e cor da confirmação, usados no flyout e nos modais de Detalhes e Editar. */
+  protected opcaoConfirmacao(confirmacao: ConfirmacaoConsulta) {
+    return OPCOES_CONFIRMACAO[confirmacao] ?? OPCOES_CONFIRMACAO.confirmacaoPendente;
   }
 
-  /** Abre o flyout logo abaixo do botão clicado (ou fecha, se já estiver aberto nessa linha). */
-  protected abrirMenuStatus(evento: MouseEvent, linha: PacienteLinha): void {
-    evento.stopPropagation(); // não deixa o document:click fechar o menu na mesma hora
-    if (this.menuStatus()?.linha.idConsulta === linha.idConsulta) {
-      this.fecharMenuStatus();
-      return;
-    }
-    const botao = (evento.currentTarget as HTMLElement).getBoundingClientRect();
-    // No celular o botão fica encostado na direita: alinha o menu para não passar da borda da tela
-    const larguraMenu = 200; // min-width do .menu-status (12rem) + margem
-    const left = Math.max(8, Math.min(botao.left, window.innerWidth - larguraMenu - 8));
-    this.menuStatus.set({ linha, top: botao.bottom + 4, left });
+  // ---------- Calendário e flyout do dia ----------
+
+  protected mudarMes(delta: number): void {
+    this.fecharFlyout();
+    const atual = this.mesAtual();
+    this.mesAtual.set(new Date(atual.getFullYear(), atual.getMonth() + delta, 1));
   }
 
-  protected fecharMenuStatus(): void {
-    if (this.menuStatus()) this.menuStatus.set(null);
+  protected irParaHoje(): void {
+    this.fecharFlyout();
+    const hoje = new Date();
+    this.mesAtual.set(new Date(hoje.getFullYear(), hoje.getMonth(), 1));
   }
 
-  /** Grava a nova situação (PATCH /Paciente/{id}/StatusPagamento) e mostra o valor devolvido pelo banco. */
-  protected alterarStatus(linha: PacienteLinha, status: StatusPagamento): void {
-    this.fecharMenuStatus();
-    if (linha.statusPagamento === status) return;
-    this.erro.set(null);
-    this.salvandoStatus.set(linha.idPaciente);
+  /**
+   * Abre o flyout com as consultas do dia, abaixo do dia (ou acima, se tiver mais espaço),
+   * centralizado nele e sem passar das bordas da tela.
+   */
+  protected abrirFlyout(evento: Event, chave: string, data: Date): void {
+    this.cancelarFechamentoFlyout();
+    if (this.flyout()?.chave === chave) return;
 
-    this.pacienteService.alterarStatusPagamento(linha.idPaciente, status === 'Adimplente').subscribe({
-      next: ({ statusPagamento }) => {
-        // O status é do paciente: atualiza todas as linhas (consultas) dele
-        this.pacientes.update((lista) =>
-          lista.map((p) => (p.idPaciente === linha.idPaciente ? { ...p, statusPagamento } : p)),
-        );
-        this.salvandoStatus.set(null);
-      },
-      error: (err) => {
-        console.error('Erro ao alterar a situação do pagamento:', err);
-        this.erro.set(mensagemDeErro(err));
-        this.salvandoStatus.set(null);
-      },
+    const dia = (evento.currentTarget as HTMLElement).getBoundingClientRect();
+    const margem = 8;
+    const largura = Math.min(1000, window.innerWidth - margem * 2);
+    const left = Math.max(margem, Math.min(dia.left + dia.width / 2 - largura / 2, window.innerWidth - largura - margem));
+    const espacoAbaixo = window.innerHeight - dia.bottom - margem;
+    const espacoAcima = dia.top - margem;
+    const abaixo = espacoAbaixo >= 280 || espacoAbaixo >= espacoAcima;
+
+    this.flyout.set({
+      chave,
+      data,
+      left,
+      largura,
+      top: abaixo ? dia.bottom + 4 : null,
+      bottom: abaixo ? null : window.innerHeight - dia.top + 4,
+      alturaMaxima: (abaixo ? espacoAbaixo : espacoAcima) - 4,
     });
   }
 
-  /** Mostra no alerta do modal quais campos obrigatórios faltam; true = tudo preenchido. */
-  private validarObrigatorios(dados: PacienteComConsulta): boolean {
+  /** Fecha o flyout com um pequeno atraso, dando tempo de o mouse chegar até ele. */
+  protected agendarFechamentoFlyout(): void {
+    this.cancelarFechamentoFlyout();
+    this.timerFechamentoFlyout = setTimeout(() => this.fecharFlyout(), ATRASO_FECHAR_FLYOUT_MS);
+  }
+
+  protected cancelarFechamentoFlyout(): void {
+    clearTimeout(this.timerFechamentoFlyout);
+    this.timerFechamentoFlyout = undefined;
+  }
+
+  protected fecharFlyout(): void {
+    this.cancelarFechamentoFlyout();
+    if (this.flyout()) this.flyout.set(null);
+  }
+
+  /** Clique fora do flyout do dia: fecha o flyout. */
+  protected aoClicarDocumento(evento: MouseEvent): void {
+    const alvo = evento.target as Element | null;
+    if (this.flyout() && !alvo?.closest('.flyout-dia')) this.fecharFlyout();
+  }
+
+  /**
+   * Confere o formulário antes de chamar a API: mostra no alerta do modal os campos obrigatórios
+   * que faltam ou os que têm valor inválido. true = pode enviar.
+   */
+  private validarFormulario(dados: PacienteComConsulta, conferirCpf: boolean): boolean {
     const faltando = camposFaltando(dados);
     if (faltando.length) {
       this.erro.set(`Preencha os campos obrigatórios: ${faltando.join(', ')}.`);
+      return false;
+    }
+    const invalidos = camposInvalidos(dados, conferirCpf);
+    if (invalidos.length) {
+      this.erro.set(`Corrija os campos: ${invalidos.join('; ')}.`);
       return false;
     }
     return true;

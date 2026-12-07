@@ -7,7 +7,7 @@ namespace ConsultaMaisAPI.Services.IA
 {
     public class GeminiSettings
     {
-        public string Model { get; set; } = "gemini-2.5-flash";
+        public string Model { get; set; } = "gemini-3.5-flash-lite";
         public string ApiKey { get; set; } = string.Empty;
     }
 
@@ -44,7 +44,8 @@ namespace ConsultaMaisAPI.Services.IA
                 Escreva uma mensagem curta e cordial de WhatsApp, em português do Brasil, lembrando {primeiroNome}
                 da consulta com {nomeProfissional} amanhã, {dataConsulta.ToString("dddd, dd/MM", PtBr)}, às {dataConsulta:HH:mm}.
                 Regras: no máximo 3 linhas; não invente endereço, valores ou qualquer dado que não foi informado;
-                peça para a pessoa responder caso não possa comparecer; responda apenas com o texto da mensagem.
+                peça para a pessoa responder caso não possa comparecer; não inclua links (o link de confirmação
+                é adicionado depois); responda apenas com o texto da mensagem.
                 """;
 
             // POST https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent

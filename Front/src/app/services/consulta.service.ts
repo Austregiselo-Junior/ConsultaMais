@@ -8,6 +8,7 @@ import {
   PacienteComConsulta,
   PacienteLinha,
   PontoReceita,
+  ResultadoConfirmacao,
 } from '../models/paciente';
 
 @Injectable({ providedIn: 'root' })
@@ -32,6 +33,14 @@ export class ConsultaService {
    */
   analiseFinanceira(inicio: string | null, fim: string | null): Observable<PontoReceita[]> {
     return this.http.post<PontoReceita[]>(`${this.baseUrl}/FinancialAnalysis`, { inicio, fim });
+  }
+
+  /**
+   * Confirmação pelo paciente, sem login (POST /Consulta/confirmar). O token do link do WhatsApp vai
+   * no corpo, e não na URL da API, para não ficar em logs de acesso.
+   */
+  confirmar(token: string): Observable<ResultadoConfirmacao> {
+    return this.http.post<ResultadoConfirmacao>(`${this.baseUrl}/confirmar`, { token });
   }
 
   /** Cria o paciente e a consulta numa única chamada (POST /Consulta → procedure InsertConsultation). */

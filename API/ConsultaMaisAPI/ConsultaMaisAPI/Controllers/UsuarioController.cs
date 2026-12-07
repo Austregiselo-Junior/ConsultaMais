@@ -35,6 +35,8 @@ namespace ConsultaMaisAPI.Controllers
 
         // Cadastro só por convite: o desenvolvedor roda "dotnet run -- convidar email@exemplo.com" (Cli/ConvidarCommand.cs),
         // a pessoa recebe o link /cadastro?convite=TOKEN por e-mail e a tela de cadastro usa as duas rotas abaixo.
+        // POST /Usuario/convite (gerar o link pela API) fica no DeveloperController: aqui o [Authorize] da classe
+        // recusa o token de desenvolvedor, e as duas regras juntas fariam a rota responder sempre 403.
 
         /// <summary>Etapa 1 (ao abrir o link): confere o convite e devolve o e-mail dele para a tela de cadastro.</summary>
         [HttpPost("convite/validar")]

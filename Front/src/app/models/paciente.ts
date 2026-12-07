@@ -1,6 +1,17 @@
 /** Situação financeira do paciente (valores aceitos pelo banco). */
 export type StatusPagamento = 'Adimplente' | 'Inadimplente';
 
+/** Confirmação do agendamento pelo paciente (link do lembrete de WhatsApp). Só o paciente muda o valor. */
+export type ConfirmacaoConsulta = 'confirmacaoPendente' | 'confirmado';
+
+/** Resposta de POST /Consulta/confirmar (página pública de confirmação). */
+export interface ResultadoConfirmacao {
+  paciente: string;
+  dataConsulta: string;
+  nomeProfissional: string;
+  jaConfirmada: boolean;
+}
+
 export interface Paciente {
   idPaciente?: number;
   nome: string;
@@ -31,6 +42,8 @@ export interface Consulta {
   valorFinalConsulta?: number | null;
   /** Dia do mês do vencimento (1 a 30). */
   diaVencimento: number;
+  /** Vem da API (só leitura): o paciente confirma pelo link do lembrete; não é enviado no cadastro/edição. */
+  confirmacaoConsulta?: ConfirmacaoConsulta;
   fkIdUsuario?: number;
 }
 
@@ -43,6 +56,7 @@ export interface PacienteLinha {
   cpf: string;
   dataConsulta: string;
   statusPagamento: StatusPagamento;
+  confirmacaoConsulta: ConfirmacaoConsulta;
 }
 
 /** Item retornado por GET /Consulta (dados completos da consulta e do paciente). */
